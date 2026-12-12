@@ -10,15 +10,25 @@
 package mintcheck
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/binary"
+	"encoding/json"
 	"fmt"
+	"io"
+	"net/http"
 	"sync"
 	"time"
 
 	"github.com/gagliardetto/solana-go"
-	"github.com/gagliardetto/solana-go/rpc"
 )
+
+// MainnetRPC is the default read-only endpoint. api.mainnet-beta.solana.com
+// answers Go clients with HTTP 403 "Your IP or provider is blocked from this
+// endpoint" (it accepts curl from the same machine; checked 2026-12-13), so
+// the default is PublicNode's free endpoint. Override with MAINNET_RPC_URL.
+const MainnetRPC = "https://solana-rpc.publicnode.com"
 
 var (
 	TokenProgram     = solana.MustPublicKeyFromBase58("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA")
@@ -41,19 +51,19 @@ type Result struct {
 }
 
 type Checker struct {
-	rpc *rpc.Client
-	url string
-	mu  sync.Mutex
-	ttl time.Duration
-	m   map[string]Result
+	http *http.Client
+	url  string
+	mu   sync.Mutex
+	ttl  time.Duration
+	m    map[string]Result
 }
 
 // New uses the given mainnet RPC URL, or the public mainnet endpoint.
 func New(url string) *Checker {
 	if url == "" {
-		url = rpc.MainNetBeta_RPC
+		url = MainnetRPC
 	}
-	return &Checker{rpc: rpc.New(url), url: url, ttl: 10 * time.Minute, m: map[string]Result{}}
+	return &Checker{http: &http.Client{Timeout: 15 * time.Second}, url: url, ttl: 10 * time.Minute, m: map[string]Result{}}
 }
 
 // Check returns the mint's extensions, cached 10 minutes. fresh skips the cache.
@@ -66,18 +76,11 @@ func (c *Checker) Check(ctx context.Context, mint string, fresh bool) (Result, e
 			return r, nil
 		}
 	}
-	pk, err := solana.PublicKeyFromBase58(mint)
-	if err != nil {
-		return Result{}, err
-	}
-	out, err := c.rpc.GetAccountInfoWithOpts(ctx, pk, &rpc.GetAccountInfoOpts{Encoding: solana.EncodingBase64})
+	owner, data, err := c.getAccount(ctx, mint)
 	if err != nil {
 		return Result{}, fmt.Errorf("mainnet getAccountInfo %s: %w", mint, err)
 	}
-	if out == nil || out.Value == nil {
-		return Result{}, fmt.Errorf("mainnet getAccountInfo %s: account not found", mint)
-	}
-	r, err := Parse(out.Value.Owner, out.Value.Data.GetBinary())
+	r, err := Parse(owner, data)
 	if err != nil {
 		return Result{}, fmt.Errorf("mint %s: %w", mint, err)
 	}
@@ -124,4 +127,64 @@ func Parse(owner solana.PublicKey, data []byte) (Result, error) {
 		}
 	}
 	return r, nil
+}
+
+func (c *Checker) getAccount(ctx context.Context, mint string) (solana.PublicKey, []byte, error) {
+	if _, err := solana.PublicKeyFromBase58(mint); err != nil {
+		return solana.PublicKey{}, nil, err
+	}
+	body, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "getAccountInfo",
+		"params": []any{mint, map[string]string{"encoding": "base64", "commitment": "confirmed"}}})
+	var resp *http.Response
+	var err error
+	for attempt := 0; attempt < 3; attempt++ {
+		req, rerr := http.NewRequestWithContext(ctx, http.MethodPost, c.url, bytes.NewReader(body))
+		if rerr != nil {
+			return solana.PublicKey{}, nil, rerr
+		}
+		req.Header.Set("content-type", "application/json")
+		resp, err = c.http.Do(req)
+		if err == nil && resp.StatusCode == http.StatusTooManyRequests {
+			resp.Body.Close()
+			err = fmt.Errorf("HTTP 429")
+			time.Sleep(time.Duration(attempt+1) * 2 * time.Second)
+			continue
+		}
+		break
+	}
+	if err != nil {
+		return solana.PublicKey{}, nil, err
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK {
+		return solana.PublicKey{}, nil, fmt.Errorf("HTTP %d: %.200s", resp.StatusCode, raw)
+	}
+	var out struct {
+		Result *struct {
+			Value *struct {
+				Owner string   `json:"owner"`
+				Data  []string `json:"data"`
+			} `json:"value"`
+		} `json:"result"`
+		Error *struct {
+			Code    int    `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return solana.PublicKey{}, nil, err
+	}
+	if out.Error != nil {
+		return solana.PublicKey{}, nil, fmt.Errorf("rpc error %d: %s", out.Error.Code, out.Error.Message)
+	}
+	if out.Result == nil || out.Result.Value == nil || len(out.Result.Value.Data) == 0 {
+		return solana.PublicKey{}, nil, fmt.Errorf("account not found")
+	}
+	owner, err := solana.PublicKeyFromBase58(out.Result.Value.Owner)
+	if err != nil {
+		return solana.PublicKey{}, nil, err
+	}
+	data, err := base64.StdEncoding.DecodeString(out.Result.Value.Data[0])
+	return owner, data, err
 }
