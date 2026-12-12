@@ -424,15 +424,15 @@ Real mainnet funds, Jupiter, WebSocket, automatic range rebalancing, multi-posit
 
 The points below were written from docs and have not been run:
 
-- [ ] The CoinGecko DEX id for Meteora DLMM, and the name of the pool fee field.
-- [ ] `include_empty_intervals=true` on pool OHLCV returns zero-volume candles as expected.
-- [ ] Reading Token-2022 extensions (transfer fee, transfer hook) from the mainnet mint over a public RPC, read only.
-- [ ] The exact values `is_honeypot` takes for Solana tokens ("yes", "no", "unknown", booleans).
-- [ ] The `megafilter` filter parameters (pool age, DEX).
-- [ ] Field names for 1h volume and 1h/24h unique buyers in pool info, and the shape of the liquidity events response.
-- [ ] The path of the onchain token price endpoint.
+- [x] The CoinGecko DEX id for Meteora DLMM, and the name of the pool fee field. *Checked 2026-12-12: DEX id is `meteora` (its pools resolve in Meteora's DLMM API; `meteora-dlmm-pro` is a different product). Fee field is `pool_fee_percentage`, but it is **null for every Meteora pool checked (60/60)**. DIFFERS FROM SPEC: no fee rate from CoinGecko.*
+- [x] `include_empty_intervals=true` on pool OHLCV returns zero-volume candles as expected. *Checked: it fills zero-volume bars between trades only, not after the last trade (a pool silent for 3h returned 1 bar). The dead-pool rule therefore counts missing minutes as zero volume. Also: `before_timestamp` is inclusive.*
+- [x] Reading Token-2022 extensions (transfer fee, transfer hook) from the mainnet mint over a public RPC, read only. *Checked on api.mainnet-beta: byte 165 = account type, TLV from 166; PYUSD shows types 1 (TransferFeeConfig) and 14 (TransferHook).*
+- [x] The exact values `is_honeypot` takes for Solana tokens ("yes", "no", "unknown", booleans). *Checked: a string; "unknown" seen live. `mint_authority` and `freeze_authority` are also the strings "yes"/"no", not addresses.*
+- [x] The `megafilter` filter parameters (pool age, DEX). *Checked: `networks=solana&dexes=meteora&pool_created_hour_min/max&sort=pool_created_at_desc|h24_volume_usd_desc&reserve_in_usd_min&h24_volume_usd_min&page` all work.*
+- [x] Field names for 1h volume and 1h/24h unique buyers in pool info, and the shape of the liquidity events response. *Checked: `volume_usd.h1`, `transactions.h1.buyers`, `transactions.h24.buyers`; pool info also has `buy_volume_usd`, `sell_volume_usd`, `net_buy_volume_usd` per window. **`liquidity_events` returns HTTP 400 "Liquidity events are not tracked for this network or DEX"** for Meteora on Solana. DIFFERS FROM SPEC 6.10.*
+- [x] The path of the onchain token price endpoint. *Checked: `/onchain/simple/networks/solana/token_price/{mints}` returns `data.attributes.token_prices`.*
 - [ ] The DLMM position account layout: offsets of the `lb_pair` and `owner` fields (read from the IDL).
-- [ ] The SDK function that returns the per-bin allocation for the Spot strategy.
+- [x] The SDK function that returns the per-bin allocation for the Spot strategy. *Checked in @meteora-ag/dlmm 1.9.14 source: `toAmountsBothSideByStrategy(..., StrategyType.Spot)`: USDC equal over [min, active], token over [active+1, max] weighted 1/p (equal USD per bin). Mirrored in `pricing.SpotPosition`.*
 - [ ] Devnet pool-creation presets and which pool-creation function currently works.
 - [ ] The size of the bundled transaction with the lookup table.
 - [ ] The signing order (wallet first, backend second) with the wallet in use.

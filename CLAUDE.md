@@ -28,6 +28,18 @@ SPEC.md
 
 Build, test and run commands are inherited from Parachute. Read the existing `Anchor.toml`, `Makefile`, `package.json` and Go module before running anything, and record the working commands in this section once confirmed.
 
+Confirmed commands (2026-12-13). Toolchain: rustup (installed with `--no-modify-path`, toolchain pinned by `rust-toolchain.toml` to 1.89.0), Agave CLI 4.x (`cargo-build-sbf`), Anchor CLI 1.2.2 in `~/.cargo/bin`, Go 1.27, Node 20+. Put the tools first on PATH:
+
+```bash
+export PATH="$HOME/.cargo/bin:$HOME/.local/share/solana/install/active_release/bin:$PATH"
+cargo build-sbf --manifest-path programs/safliq/Cargo.toml   # writes target/deploy/safliq.so
+cargo test -p safliq                                         # unit + LiteSVM tests (need the .so)
+cd backend && go test ./...                                  # Go tests
+cd backend && set -a && . ./.env && set +a && go run ./cmd/gate   # gate G0 (needs COINGECKO_API_KEY)
+```
+
+Crate name is `safliq` (the kickoff prompt's instruction; SPEC 8 still says `protected_lp`). Program ID `a7RDWmv8KM4GisHxPc24jpjnZKsneNLUoS9HKAj8gFs`; keypair in `target/deploy/` with a backup in `.keys/` (both gitignored).
+
 ## Order of work
 
 Follow the milestones in SPEC section 13: M0 fork, M1 data and gate G0, M2 pricing and backtest, M3 program, M4 devnet and transaction, M5 web, M6 submission.
