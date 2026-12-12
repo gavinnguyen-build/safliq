@@ -1,0 +1,308 @@
+package coingecko
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/url"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+)
+
+const Network = "solana"
+
+// DexMeteoraDLMM is CoinGecko's DEX id for Meteora DLMM on Solana. Checked
+// live (SPEC 17): pools under "meteora" resolve in Meteora's DLMM API;
+// "meteora-dlmm-pro" is a different product and its pools do not.
+const DexMeteoraDLMM = "meteora"
+
+func (c *Client) decodePools(body []byte, prov Provenance) ([]Pool, error) {
+	var doc struct {
+		Data []poolDoc `json:"data"`
+	}
+	if err := json.Unmarshal(body, &doc); err != nil {
+		return nil, fmt.Errorf("%s: decode: %w", prov.Source, err)
+	}
+	out := make([]Pool, 0, len(doc.Data))
+	for _, d := range doc.Data {
+		out = append(out, d.pool(prov))
+	}
+	return out, nil
+}
+
+// TrendingPools is one page (20 pools) of /onchain/networks/solana/trending_pools.
+func (c *Client) TrendingPools(ctx context.Context, page int, duration string) ([]Pool, error) {
+	q := url.Values{"page": {strconv.Itoa(page)}}
+	if duration != "" {
+		q.Set("duration", duration)
+	}
+	body, prov, err := c.get(ctx, "/onchain/networks/"+Network+"/trending_pools", q, TTLList)
+	if err != nil {
+		return nil, err
+	}
+	return c.decodePools(body, prov)
+}
+
+// NewPools is one page of /onchain/networks/solana/new_pools.
+func (c *Client) NewPools(ctx context.Context, page int) ([]Pool, error) {
+	body, prov, err := c.get(ctx, "/onchain/networks/"+Network+"/new_pools", url.Values{"page": {strconv.Itoa(page)}}, TTLList)
+	if err != nil {
+		return nil, err
+	}
+	return c.decodePools(body, prov)
+}
+
+// Megafilter is one page of /onchain/pools/megafilter. Parameters checked
+// live (SPEC 17): networks, dexes, sort, pool_created_hour_min/max,
+// reserve_in_usd_min, h24_volume_usd_min, page.
+func (c *Client) Megafilter(ctx context.Context, params url.Values) ([]Pool, error) {
+	q := url.Values{}
+	for k, v := range params {
+		q[k] = v
+	}
+	if q.Get("networks") == "" {
+		q.Set("networks", Network)
+	}
+	body, prov, err := c.get(ctx, "/onchain/pools/megafilter", q, TTLList)
+	if err != nil {
+		return nil, err
+	}
+	return c.decodePools(body, prov)
+}
+
+// Pool is /onchain/networks/solana/pools/{addr}, cached 30 seconds.
+func (c *Client) Pool(ctx context.Context, addr string) (Pool, error) {
+	body, prov, err := c.get(ctx, "/onchain/networks/"+Network+"/pools/"+addr, url.Values{"include_volume_breakdown": {"true"}}, TTLPoolInfo)
+	if err != nil {
+		return Pool{}, err
+	}
+	var doc struct {
+		Data poolDoc `json:"data"`
+	}
+	if err := json.Unmarshal(body, &doc); err != nil {
+		return Pool{}, fmt.Errorf("%s: decode: %w", prov.Source, err)
+	}
+	if doc.Data.Attributes.Address == "" {
+		return Pool{}, fmt.Errorf("%s: empty pool", prov.Source)
+	}
+	return doc.Data.pool(prov), nil
+}
+
+// TokenInfo is /onchain/networks/solana/tokens/{mint}/info, cached 10 minutes.
+func (c *Client) TokenInfo(ctx context.Context, mint string) (TokenInfo, error) {
+	return c.tokenInfo(ctx, mint, TTLTokenInfo)
+}
+
+// FreshTokenInfo bypasses the cache; /api/submit uses it to re-check hard blocks.
+func (c *Client) FreshTokenInfo(ctx context.Context, mint string) (TokenInfo, error) {
+	return c.tokenInfo(ctx, mint, -1)
+}
+
+func (c *Client) tokenInfo(ctx context.Context, mint string, ttl time.Duration) (TokenInfo, error) {
+	body, prov, err := c.get(ctx, "/onchain/networks/"+Network+"/tokens/"+mint+"/info", nil, ttl)
+	if err != nil {
+		return TokenInfo{}, err
+	}
+	var doc struct {
+		Data struct {
+			Attributes TokenInfo `json:"attributes"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(body, &doc); err != nil {
+		return TokenInfo{}, fmt.Errorf("%s: decode: %w", prov.Source, err)
+	}
+	t := doc.Data.Attributes
+	if t.Address == "" {
+		return TokenInfo{}, fmt.Errorf("%s: empty token info", prov.Source)
+	}
+	t.Prov = prov
+	return t, nil
+}
+
+// Trades is the last 300 trades of a pool.
+func (c *Client) Trades(ctx context.Context, pool string) ([]Trade, Provenance, error) {
+	body, prov, err := c.get(ctx, "/onchain/networks/"+Network+"/pools/"+pool+"/trades", nil, TTLTrades)
+	if err != nil {
+		return nil, Provenance{}, err
+	}
+	var doc struct {
+		Data []struct {
+			Attributes Trade `json:"attributes"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(body, &doc); err != nil {
+		return nil, Provenance{}, fmt.Errorf("%s: decode: %w", prov.Source, err)
+	}
+	out := make([]Trade, 0, len(doc.Data))
+	for _, d := range doc.Data {
+		out = append(out, d.Attributes)
+	}
+	return out, prov, nil
+}
+
+// TokenPrices is /onchain/simple/networks/solana/token_price/{mints} (path
+// checked live, SPEC 17). Mints CoinGecko has no price for are absent from
+// the map.
+func (c *Client) TokenPrices(ctx context.Context, mints []string) (map[string]float64, Provenance, error) {
+	body, prov, err := c.get(ctx, "/onchain/simple/networks/"+Network+"/token_price/"+strings.Join(mints, ","), nil, TTLPrice)
+	if err != nil {
+		return nil, Provenance{}, err
+	}
+	var doc struct {
+		Data struct {
+			Attributes struct {
+				TokenPrices map[string]Num `json:"token_prices"`
+			} `json:"attributes"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(body, &doc); err != nil {
+		return nil, Provenance{}, fmt.Errorf("%s: decode: %w", prov.Source, err)
+	}
+	out := map[string]float64{}
+	for k, v := range doc.Data.Attributes.TokenPrices {
+		if v.Valid {
+			out[k] = v.V
+		}
+	}
+	return out, prov, nil
+}
+
+// HourCandles returns up to limit hourly candles ending before `before`
+// (0 = now), oldest first. Cached for a minute; used for screening.
+func (c *Client) HourCandles(ctx context.Context, pool, token string, limit int, before int64) ([]Candle, Provenance, error) {
+	q := url.Values{
+		"aggregate": {"1"}, "limit": {strconv.Itoa(limit)}, "currency": {"usd"}, "token": {token},
+	}
+	if before > 0 {
+		q.Set("before_timestamp", strconv.FormatInt(before, 10))
+	}
+	body, prov, err := c.get(ctx, "/onchain/networks/"+Network+"/pools/"+pool+"/ohlcv/hour", q, TTLList)
+	if err != nil {
+		return nil, Provenance{}, err
+	}
+	cs, err := decodeOHLCV(body, prov)
+	return cs, prov, err
+}
+
+func decodeOHLCV(body []byte, prov Provenance) ([]Candle, error) {
+	var doc struct {
+		Data struct {
+			Attributes struct {
+				List [][]float64 `json:"ohlcv_list"`
+			} `json:"attributes"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(body, &doc); err != nil {
+		return nil, fmt.Errorf("%s: decode: %w", prov.Source, err)
+	}
+	out := make([]Candle, 0, len(doc.Data.Attributes.List))
+	for _, r := range doc.Data.Attributes.List {
+		if len(r) < 6 {
+			continue
+		}
+		out = append(out, Candle{TS: int64(r[0]), Open: r[1], High: r[2], Low: r[3], Close: r[4], Volume: r[5]})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].TS < out[j].TS })
+	return out, nil
+}
+
+// MinuteCandles returns the closed one-minute candles with from <= ts <= to,
+// oldest first, priced in USD for `token` ("base", "quote" or a mint).
+// Requested with include_empty_intervals=true so zero-volume minutes are
+// present. Closed candles are cached forever; only missing ranges are fetched,
+// paging back with before_timestamp, limit 1000.
+func (c *Client) MinuteCandles(ctx context.Context, pool, token string, from, to int64) ([]Candle, Provenance, error) {
+	from = from / 60 * 60
+	to = to / 60 * 60
+	// Only minutes that closed at least CandleLag ago are fetched and cached,
+	// so a bar CoinGecko has not indexed yet is never recorded as empty.
+	lastClosed := (c.now().Unix()-int64(c.candleLag/time.Second))/60*60 - 60
+	if to > lastClosed {
+		to = lastClosed
+	}
+	src := "/onchain/networks/" + Network + "/pools/" + pool + "/ohlcv/minute?include_empty_intervals=true&currency=usd&token=" + token
+	prov := Provenance{Source: src, AsOf: c.now().UTC()}
+	if to < from {
+		return nil, prov, nil
+	}
+	covered, err := c.cache.Covered(pool, token)
+	if err != nil {
+		return nil, prov, err
+	}
+	for _, gap := range gaps(from, to, covered) {
+		if err := c.fetchMinutes(ctx, pool, token, gap[0], gap[1]); err != nil {
+			return nil, prov, err
+		}
+	}
+	cs, err := c.cache.Candles(pool, token, from, to)
+	return cs, prov, err
+}
+
+// gaps returns the parts of [from, to] not inside any covered range.
+func gaps(from, to int64, covered [][2]int64) [][2]int64 {
+	var out [][2]int64
+	cur := from
+	for _, r := range covered {
+		if r[1] < cur {
+			continue
+		}
+		if r[0] > to {
+			break
+		}
+		if r[0] > cur {
+			out = append(out, [2]int64{cur, r[0] - 60})
+		}
+		cur = r[1] + 60
+		if cur > to {
+			return out
+		}
+	}
+	if cur <= to {
+		out = append(out, [2]int64{cur, to})
+	}
+	return out
+}
+
+func (c *Client) fetchMinutes(ctx context.Context, pool, token string, from, to int64) error {
+	// before_timestamp is inclusive: checked live, the newest bar returned has
+	// ts == before_timestamp (SPEC 17 note). So pages are [.., before].
+	before := to
+	for before >= from {
+		q := url.Values{
+			"aggregate": {"1"}, "limit": {"1000"}, "currency": {"usd"}, "token": {token},
+			"include_empty_intervals": {"true"}, "before_timestamp": {strconv.FormatInt(before, 10)},
+		}
+		body, prov, err := c.get(ctx, "/onchain/networks/"+Network+"/pools/"+pool+"/ohlcv/minute", q, -1)
+		if err != nil {
+			return err
+		}
+		cs, err := decodeOHLCV(body, prov)
+		if err != nil {
+			return err
+		}
+		var keep []Candle
+		for _, k := range cs {
+			if k.TS <= before && k.TS >= from {
+				keep = append(keep, k)
+			}
+		}
+		if len(cs) == 0 {
+			// Nothing at or before `before`: no trades in [from, before]
+			// (the pool is older but silent, or did not exist yet).
+			return c.cache.PutCandles(pool, token, nil, prov, from, before)
+		}
+		oldest := cs[0].TS
+		if len(cs) < 1000 || oldest <= from {
+			// A short page means the history ends here; minutes in
+			// [from, before] without a bar had no trades.
+			return c.cache.PutCandles(pool, token, keep, prov, from, before)
+		}
+		if err := c.cache.PutCandles(pool, token, keep, prov, oldest, before); err != nil {
+			return err
+		}
+		before = oldest - 60
+	}
+	return nil
+}
