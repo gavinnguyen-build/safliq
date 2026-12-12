@@ -32,6 +32,7 @@ func main() {
 	k2 := flag.Float64("k2", 0.2, "K2 as a fraction of P0")
 	amount := flag.Float64("amount", 1000, "LP amount in USD")
 	out := flag.String("out", "data/gate.json", "JSON output")
+	diagHP := flag.Bool("diag-honeypot-unknown", false, "DIAGNOSTIC ONLY: do not block is_honeypot == \"unknown\" (SPEC 6.1 blocks it)")
 	cohortFile := flag.String("cohort", "", "cohort cache file (default data/cohort_<term>h.json)")
 	flag.Parse()
 
@@ -43,7 +44,10 @@ func main() {
 	defer cg.Close()
 	params := pricing.Defaults()
 	params.K2Frac = *k2
-	d := &market.Deps{CG: cg, Mints: mintcheck.New(os.Getenv("MAINNET_RPC_URL")), Fees: meteora.New(), Params: params}
+	d := &market.Deps{CG: cg, Mints: mintcheck.New(os.Getenv("MAINNET_RPC_URL")), Fees: meteora.New(), Params: params, DiagAllowHoneypotUnknown: *diagHP}
+	if *diagHP {
+		fmt.Println("DIAGNOSTIC RUN: is_honeypot == \"unknown\" is NOT treated as a block. This departs from SPEC 6.1.")
+	}
 
 	// Pool list: Meteora DLMM pools from trending, then new ones.
 	var list []coingecko.Pool

@@ -29,6 +29,9 @@ type Deps struct {
 	Mints  *mintcheck.Checker
 	Fees   *meteora.Client
 	Params pricing.Params
+	// DiagAllowHoneypotUnknown is for cmd/gate analysis only: it treats
+	// is_honeypot == "unknown" as not blocking. Never set it in the API.
+	DiagAllowHoneypotUnknown bool
 	// OwnHistory caps how far back the pool's own minute candles go.
 	OwnHistory time.Duration
 	Now        func() time.Time
@@ -116,6 +119,15 @@ func (d *Deps) Build(ctx context.Context, p coingecko.Pool) *View {
 	}
 	if v.Token != nil || v.Mint != nil {
 		v.Blocks = pricing.HardBlocks(safety)
+	}
+	if d.DiagAllowHoneypotUnknown {
+		kept := v.Blocks[:0]
+		for _, b := range v.Blocks {
+			if !(b.Code == "honeypot" && safety.IsHoneypot != nil && *safety.IsHoneypot == "unknown") {
+				kept = append(kept, b)
+			}
+		}
+		v.Blocks = kept
 	}
 	if v.Blocked() {
 		// A blocked token never gets a quote (invariant 10): stop here.

@@ -49,7 +49,7 @@ type CohortOptions struct {
 func DefaultCohortOptions() CohortOptions {
 	return CohortOptions{
 		YoungDays:   15,
-		OldDays:     []int{15, 18, 21, 25, 30, 40, 50, 60},
+		OldDays:     daysRange(15, 60), // every creation day: 8 sampled days left the >14d bucket with 2 pools
 		PagesPerDay: 10,
 		OldHistory:  7 * 24 * time.Hour,
 		TVLFloorUSD: 10_000,
@@ -188,4 +188,12 @@ func (d *Deps) LoadOrBuildCohort(ctx context.Context, path string, termHours flo
 		return nil, err
 	}
 	return c, nil
+}
+
+func daysRange(from, to int) []int {
+	var out []int
+	for d := from; d <= to; d++ {
+		out = append(out, d)
+	}
+	return out
 }
