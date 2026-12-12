@@ -82,7 +82,7 @@ type Pool struct {
 	QuoteTokenPriceUSD Num       `json:"quote_token_price_usd"`
 	// PoolFeePercentage was null for every Meteora DLMM pool checked.
 	PoolFeePercentage Num `json:"pool_fee_percentage"`
-	// Only on the single-pool endpoint:
+	// Only on the single-pool endpoint with include_composition=true (checked live):
 	BaseTokenLiquidityUSD  Num `json:"base_token_liquidity_usd"`
 	QuoteTokenLiquidityUSD Num `json:"quote_token_liquidity_usd"`
 

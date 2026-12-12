@@ -74,7 +74,7 @@ func (c *Client) Megafilter(ctx context.Context, params url.Values) ([]Pool, err
 
 // Pool is /onchain/networks/solana/pools/{addr}, cached 30 seconds.
 func (c *Client) Pool(ctx context.Context, addr string) (Pool, error) {
-	body, prov, err := c.get(ctx, "/onchain/networks/"+Network+"/pools/"+addr, url.Values{"include_volume_breakdown": {"true"}}, TTLPoolInfo)
+	body, prov, err := c.get(ctx, "/onchain/networks/"+Network+"/pools/"+addr, url.Values{"include_volume_breakdown": {"true"}, "include_composition": {"true"}}, TTLPoolInfo)
 	if err != nil {
 		return Pool{}, err
 	}
@@ -170,7 +170,7 @@ func (c *Client) TokenPrices(ctx context.Context, mints []string) (map[string]fl
 }
 
 // HourCandles returns up to limit hourly candles ending before `before`
-// (0 = now), oldest first. Cached for a minute; used for screening.
+// (0 = now), oldest first. Cached for an hour; used only for cohort screening.
 func (c *Client) HourCandles(ctx context.Context, pool, token string, limit int, before int64) ([]Candle, Provenance, error) {
 	q := url.Values{
 		"aggregate": {"1"}, "limit": {strconv.Itoa(limit)}, "currency": {"usd"}, "token": {token},
@@ -178,7 +178,7 @@ func (c *Client) HourCandles(ctx context.Context, pool, token string, limit int,
 	if before > 0 {
 		q.Set("before_timestamp", strconv.FormatInt(before, 10))
 	}
-	body, prov, err := c.get(ctx, "/onchain/networks/"+Network+"/pools/"+pool+"/ohlcv/hour", q, TTLList)
+	body, prov, err := c.get(ctx, "/onchain/networks/"+Network+"/pools/"+pool+"/ohlcv/hour", q, time.Hour)
 	if err != nil {
 		return nil, Provenance{}, err
 	}
