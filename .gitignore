@@ -1,0 +1,16 @@
+.anchor
+.DS_Store
+target/*
+!target/deploy/
+target/deploy/*
+!target/deploy/.gitkeep
+**/*.rs.bk
+node_modules
+test-ledger
+.keys/
+backend/bin/
+web/.next/
+web/.env*.local
+.env
+
+backend/data/

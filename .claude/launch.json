@@ -1,0 +1,29 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "backend-localnet",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": ["-c", "cd backend && PROGRAM_ID=8VKFRRQCt5G4fUnEnnuAbzFdyRUehJjokFfQnujbWvoq RPC_URL=http://127.0.0.1:8899 ORACLE_KEYPAIR=../.keys/deployer.json LISTEN=127.0.0.1:8080 exec ./bin/parachute"],
+      "port": 8080
+    },
+    {
+      "name": "web-localnet",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": ["-c", "cd web && NEXT_PUBLIC_RPC_URL=http://127.0.0.1:8899 exec npx next dev -p 3000"],
+      "port": 3000
+    },
+    {
+      "name": "backend-devnet",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": ["-c", "cd backend && . ../.keys/helius.env 2>/dev/null; . ../.keys/demo.env 2>/dev/null; RPC=${HELIUS_DEVNET_RPC:-https://api.devnet.solana.com}; PROGRAM_ID=8VKFRRQCt5G4fUnEnnuAbzFdyRUehJjokFfQnujbWvoq RPC_URL=$RPC PYTH_RPC_URL=$RPC DEMO_TOKEN=$DEMO_TOKEN ORACLE_KEYPAIR=../.keys/deployer.json LISTEN=127.0.0.1:8080 exec ./bin/parachute"],
+      "port": 8080
+    },
+    {
+      "name": "web-devnet",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": ["-c", "cd web && exec npx next dev -p 3000"],
+      "port": 3000
+    }
+  ]
+}

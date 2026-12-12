@@ -1,0 +1,358 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Demo Bảo Hiểm Thanh Lý</title>
+<style>
+:root{
+  --bg:#f5f6f8; --panel:#ffffff; --line:#e2e5ea; --text:#14171c; --muted:#667080;
+  --accent:#5b4bdb; --accent-soft:#ecebfb; --good:#0f9d6b; --good-soft:#e2f6ee;
+  --bad:#d6364a; --bad-soft:#fde8ea; --warn:#b7791f; --warn-soft:#fdf3dc;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#0e1014; --panel:#171a20; --line:#272c35; --text:#eceef2; --muted:#8b95a5;
+    --accent:#9a8cff; --accent-soft:#25214a; --good:#3ecf98; --good-soft:#12352a;
+    --bad:#ff6b7c; --bad-soft:#3d1a20; --warn:#f0b955; --warn-soft:#3a2d12;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0e1014; --panel:#171a20; --line:#272c35; --text:#eceef2; --muted:#8b95a5;
+  --accent:#9a8cff; --accent-soft:#25214a; --good:#3ecf98; --good-soft:#12352a;
+  --bad:#ff6b7c; --bad-soft:#3d1a20; --warn:#f0b955; --warn-soft:#3a2d12;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);
+  font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.wrap{max-width:1040px;margin:0 auto;padding:16px}
+.note{background:var(--warn-soft);color:var(--warn);border-radius:8px;padding:8px 12px;font-size:13px;margin-bottom:12px}
+.tabs{display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap}
+.tabs button{border:1px solid var(--line);background:var(--panel);color:var(--text);border-radius:999px;padding:7px 14px;font:inherit;cursor:pointer}
+.tabs button.on{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+.grid{display:grid;grid-template-columns:1.5fr 1fr;gap:12px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media (max-width:760px){.grid,.two{grid-template-columns:1fr}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;transition:box-shadow .3s,border-color .3s}
+.card.focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+h1{font-size:18px;margin:0 0 12px}
+h2{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:0 0 10px;font-weight:600}
+.row{display:flex;justify-content:space-between;gap:8px;padding:4px 0}
+.row span:first-child{color:var(--muted)}
+.row b{font-variant-numeric:tabular-nums;font-weight:600;text-align:right}
+.price{font-size:30px;font-weight:700;font-variant-numeric:tabular-nums}
+.pnl{font-weight:600;font-variant-numeric:tabular-nums}
+.good{color:var(--good)} .bad{color:var(--bad)} .muted{color:var(--muted)}
+.badge{display:inline-block;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:600;letter-spacing:0;text-transform:none}
+.b-off{background:var(--line);color:var(--muted)}
+.b-on{background:var(--good-soft);color:var(--good)}
+.b-liq{background:var(--bad-soft);color:var(--bad)}
+.b-paid{background:var(--accent-soft);color:var(--accent)}
+svg{width:100%;height:auto;display:block}
+.btn{width:100%;border:0;border-radius:10px;padding:11px;font:inherit;font-weight:600;
+  background:var(--accent);color:#fff;margin-top:8px;transition:transform .15s}
+.btn.press{transform:scale(.96)}
+.btn.done{background:var(--good-soft);color:var(--good)}
+.stack{display:flex;flex-direction:column;gap:12px}
+.mt{margin-top:12px}
+.toast{margin-top:8px;border-radius:8px;padding:8px 10px;font-weight:600;font-size:14px;display:none}
+.toast.show{display:block}
+.t-bad{background:var(--bad-soft);color:var(--bad)}
+.t-good{background:var(--good-soft);color:var(--good)}
+
+/* thị trường YES/NO */
+.q{font-size:17px;font-weight:700;margin:0 0 4px}
+.odds{display:flex;height:30px;border-radius:8px;overflow:hidden;margin:10px 0 4px;font-size:12px;font-weight:700;color:#fff}
+.odds .y{background:var(--bad);width:5%;min-width:88px;white-space:nowrap;display:flex;align-items:center;justify-content:center}
+.odds .n{background:var(--good);flex:1;display:flex;align-items:center;justify-content:center}
+.side{border:1px solid var(--line);border-radius:10px;padding:12px}
+.side h3{margin:0 0 2px;font-size:15px}
+.side .sub{color:var(--muted);font-size:13px;margin-bottom:8px}
+.person{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-top:1px solid var(--line);transition:opacity .4s}
+.person.wait{opacity:.5}
+.ava{width:34px;height:34px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;font-weight:700;color:#fff;font-size:14px}
+.person .who{font-weight:600}
+.person .why{color:var(--muted);font-size:13px}
+.person .stake{font-variant-numeric:tabular-nums;font-size:14px;margin-top:2px}
+.person .res{font-weight:700;font-variant-numeric:tabular-nums;margin-top:2px}
+.pot{margin-top:12px;border-radius:10px;background:var(--accent-soft);color:var(--accent);padding:10px 12px;display:flex;justify-content:space-between;font-weight:600;gap:8px;flex-wrap:wrap}
+
+.caption{margin-top:12px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;position:sticky;bottom:8px;box-shadow:0 4px 18px rgba(0,0,0,.12)}
+.caption .step{font-size:12px;color:var(--accent);font-weight:700;letter-spacing:.05em;text-transform:uppercase}
+.caption p{margin:4px 0 0;font-size:16px;min-height:46px}
+.controls{display:flex;align-items:center;gap:10px;margin-top:10px}
+.controls button{border:1px solid var(--line);background:var(--panel);color:var(--text);border-radius:8px;padding:7px 14px;font:inherit;cursor:pointer}
+.bar{flex:1;height:6px;background:var(--line);border-radius:3px;overflow:hidden;cursor:pointer}
+.bar i{display:block;height:100%;width:0;background:var(--accent)}
+.summary{display:none}
+.summary.show{display:grid}
+.summary .card{text-align:center}
+.summary .big{font-size:28px;font-weight:700;font-variant-numeric:tabular-nums}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Bảo hiểm thanh lý cho vị thế perp</h1>
+  <div class="note">Bản mô phỏng tự chạy. Số liệu và nhân vật là minh họa, chưa kết nối blockchain hay sàn thật.</div>
+
+  <div class="tabs">
+    <button id="tabA" class="on">Kịch bản A: giá chạm $182</button>
+    <button id="tabB">Kịch bản B: giá không chạm</button>
+  </div>
+
+  <div class="grid">
+    <div class="card" id="cChart">
+      <h2>SOL-PERP</h2>
+      <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap">
+        <div class="price" id="price">$200.00</div>
+        <div class="pnl" id="pnl"></div>
+      </div>
+      <svg viewBox="0 0 600 240" id="chart" aria-label="Biểu đồ giá SOL">
+        <line id="entryLine" x1="0" x2="600" stroke="var(--muted)" stroke-dasharray="3 5" stroke-width="1"/>
+        <text id="entryTxt" x="594" text-anchor="end" font-size="11" fill="var(--muted)">Giá vào lệnh $200</text>
+        <line id="liqLine" x1="0" x2="600" stroke="var(--bad)" stroke-dasharray="6 4" stroke-width="1.5"/>
+        <text id="liqTxt" x="6" font-size="11" fill="var(--bad)">Giá thanh lý $182</text>
+        <polyline id="line" fill="none" stroke="var(--accent)" stroke-width="2.2" stroke-linejoin="round"/>
+        <circle id="dot" r="4.5" fill="var(--accent)"/>
+      </svg>
+    </div>
+
+    <div class="stack">
+      <div class="card" id="cPos">
+        <h2>Vị thế của bạn <span class="badge b-on" id="posBadge" style="float:right">Đang mở</span></h2>
+        <div class="row"><span>Hướng</span><b>Long SOL · 10x</b></div>
+        <div class="row"><span>Ký quỹ</span><b id="margin">$1,000</b></div>
+        <div class="row"><span>Giá thanh lý</span><b>$182.00</b></div>
+        <div class="toast t-bad" id="liqToast">Vị thế bị thanh lý: mất $1,000 ký quỹ</div>
+      </div>
+      <div class="card" id="cIns">
+        <h2>Bảo hiểm thanh lý <span class="badge b-off" id="insBadge" style="float:right">Chưa mua</span></h2>
+        <div class="row"><span>Bạn mua</span><b>1,000 YES × $0.05</b></div>
+        <div class="row"><span>Phí bảo hiểm</span><b>$50</b></div>
+        <div class="row"><span>Nhận nếu giá chạm $182</span><b>$1,000</b></div>
+        <button class="btn" id="buyBtn">Mua bảo hiểm · $50</button>
+        <div class="row" style="margin-top:8px"><span>USDC trong ví bạn</span><b id="wallet">$500</b></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card mt" id="cMarket">
+    <h2>Thị trường cược đứng sau gói bảo hiểm <span class="badge b-off" id="mktBadge" style="float:right">Đang mở</span></h2>
+    <p class="q">SOL có chạm $182 trong 24 giờ tới không?</p>
+    <div class="muted" style="font-size:13px">Mỗi phần cược trả $1 cho bên đúng. Giá YES + giá NO luôn bằng $1.</div>
+    <div class="odds"><div class="y">YES $0.05</div><div class="n">NO $0.95 · thị trường cho rằng 95% là không chạm</div></div>
+
+    <div class="two mt">
+      <div class="side">
+        <h3 class="bad">Phe YES: “giá sẽ chạm”</h3>
+        <div class="sub">Người mua bảo hiểm. Trả ít, nhận nhiều nếu chuyện xấu xảy ra.</div>
+        <div class="person wait" id="pYou">
+          <div class="ava" style="background:var(--accent)">B</div>
+          <div>
+            <div class="who">Bạn</div>
+            <div class="why">Đang long SOL, sợ bị thanh lý</div>
+            <div class="stake" id="sYou"></div>
+            <div class="res" id="rYou"></div>
+          </div>
+        </div>
+      </div>
+      <div class="side">
+        <h3 class="good">Phe NO: “giá sẽ không chạm”</h3>
+        <div class="sub">Người bán bảo hiểm. Bỏ nhiều tiền, ăn phí nếu không có gì xảy ra.</div>
+        <div class="person wait" id="pLan">
+          <div class="ava" style="background:#0f9d6b">L</div>
+          <div>
+            <div class="who">Lan</div>
+            <div class="why">Có vốn nhàn rỗi, muốn kiếm lãi</div>
+            <div class="stake" id="sLan"></div>
+            <div class="res" id="rLan"></div>
+          </div>
+        </div>
+        <div class="person wait" id="pHuy">
+          <div class="ava" style="background:#b7791f">H</div>
+          <div>
+            <div class="who">Huy</div>
+            <div class="why">Đang short SOL, bán bảo hiểm để thu thêm phí</div>
+            <div class="stake" id="sHuy"></div>
+            <div class="res" id="rHuy"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="pot"><span>Tiền đang khóa trong hợp đồng thông minh</span><span id="pot">$0</span></div>
+  </div>
+
+  <div class="summary two mt" id="summary">
+    <div class="card"><h2 id="sumT1"></h2><div class="big" id="sumV1"></div><div class="muted" id="sumD1"></div></div>
+    <div class="card"><h2 id="sumT2"></h2><div class="big" id="sumV2"></div><div class="muted" id="sumD2"></div></div>
+  </div>
+
+  <div class="caption">
+    <div class="step" id="stepLbl"></div>
+    <p id="capTxt"></p>
+    <div class="controls">
+      <button id="playBtn">Tạm dừng</button>
+      <button id="replayBtn">Xem lại</button>
+      <div class="bar" id="bar"><i id="barFill"></i></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const N = 400, TICK = 90, LIQ = 182, ENTRY = 200;
+const INTRO = 50, BUY = 120, DROP = 200, BOTTOM = 250, TOP = 340, EXPIRY = 355;
+
+function ease(t){ return t < .5 ? 2*t*t : 1 - Math.pow(-2*t + 2, 2) / 2; }
+function wobble(i){ return 1.5*Math.sin(i/9) + 0.8*Math.sin(i/3.1); }
+function makePrices(low){
+  const start = ENTRY + wobble(DROP), out = [];
+  for (let i = 0; i <= N; i++){
+    let p;
+    if (i < DROP) p = ENTRY + wobble(i);
+    else if (i < BOTTOM) p = start + (low - start) * ease((i - DROP) / (BOTTOM - DROP));
+    else if (i < TOP) p = low + (206 - low) * ease((i - BOTTOM) / (TOP - BOTTOM));
+    else p = 206 + 0.6*Math.sin((i - TOP)/5);
+    out.push(p);
+  }
+  return out;
+}
+
+const scenarios = {
+  A: (() => {
+    const prices = makePrices(181.4);
+    const liq = prices.findIndex(p => p <= LIQ), resolve = liq + 22;
+    return { prices, liq, resolve, touch: true, steps: [
+      [0, 'Bạn đang long SOL đòn bẩy 10x, ký quỹ $1,000. Nếu giá giảm tới $182, sàn sẽ thanh lý và bạn mất hết ký quỹ.'],
+      [INTRO, 'Phía sau gói bảo hiểm là một thị trường cược: “SOL có chạm $182 trong 24 giờ không?”. Lan và Huy tin là không, nên họ sẵn sàng bán bảo hiểm với giá YES chỉ $0.05.'],
+      [BUY, 'Bạn mua 1,000 YES với $50. Để khớp, Lan và Huy phải bỏ ra $950 và nhận 1,000 NO. Hợp đồng khóa đủ $1,000, tức là tiền bồi thường đã nằm sẵn.'],
+      [DROP, 'Thị trường giảm mạnh. Giá lao về phía mức thanh lý.'],
+      [liq, 'Giá chạm $182. Sàn thanh lý vị thế, bạn mất $1,000 ký quỹ.'],
+      [resolve, 'Kết quả là CÓ. Phe YES thắng: toàn bộ $1,000 về ví bạn. Lan mất $570, Huy mất $380. Tiền bồi thường của bạn chính là tiền của họ.'],
+    ]};
+  })(),
+  B: (() => {
+    const prices = makePrices(186);
+    return { prices, liq: Infinity, resolve: EXPIRY, touch: false, steps: [
+      [0, 'Bạn đang long SOL đòn bẩy 10x, ký quỹ $1,000. Nếu giá giảm tới $182, sàn sẽ thanh lý và bạn mất hết ký quỹ.'],
+      [INTRO, 'Phía sau gói bảo hiểm là một thị trường cược: “SOL có chạm $182 trong 24 giờ không?”. Lan và Huy tin là không, nên họ sẵn sàng bán bảo hiểm với giá YES chỉ $0.05.'],
+      [BUY, 'Bạn mua 1,000 YES với $50. Để khớp, Lan và Huy phải bỏ ra $950 và nhận 1,000 NO. Hợp đồng khóa đủ $1,000, tức là tiền bồi thường đã nằm sẵn.'],
+      [DROP, 'Thị trường giảm mạnh. Giá lao về phía mức thanh lý.'],
+      [BOTTOM, 'Giá dừng ở $186 rồi hồi lại, chưa chạm $182. Vị thế của bạn vẫn còn.'],
+      [EXPIRY, 'Hết 24 giờ, kết quả là KHÔNG. Phe NO thắng và chia $1,000: Lan lãi $30, Huy lãi $20. Bạn mất $50 phí, đó là giá của sự an tâm, và vị thế đang lãi.'],
+    ]};
+  })(),
+};
+
+const $ = id => document.getElementById(id);
+const Y0 = 176, Y1 = 210, W = 600, H = 240;
+const yOf = p => H - (p - Y0) / (Y1 - Y0) * H;
+const xOf = i => i / N * W;
+const money = n => (n < 0 ? '−$' : '$') + Math.abs(Math.round(n)).toLocaleString('en-US');
+const setRes = (id, text, cls) => { $(id).textContent = text; $(id).className = 'res ' + (cls || ''); };
+
+$('entryLine').setAttribute('y1', yOf(ENTRY)); $('entryLine').setAttribute('y2', yOf(ENTRY));
+$('entryTxt').setAttribute('y', yOf(ENTRY) - 5);
+$('liqLine').setAttribute('y1', yOf(LIQ)); $('liqLine').setAttribute('y2', yOf(LIQ));
+$('liqTxt').setAttribute('y', yOf(LIQ) + 14);
+
+let sc = scenarios.A, i = 0, playing = true;
+
+function render(){
+  const p = sc.prices[i];
+  const insured = i >= BUY, liquidated = i >= sc.liq, resolved = i >= sc.resolve;
+  const yesWon = resolved && sc.touch, noWon = resolved && !sc.touch;
+
+  let pts = '';
+  for (let k = 0; k <= i; k++) pts += xOf(k).toFixed(1) + ',' + yOf(sc.prices[k]).toFixed(1) + ' ';
+  $('line').setAttribute('points', pts);
+  $('dot').setAttribute('cx', xOf(i)); $('dot').setAttribute('cy', yOf(p));
+  $('price').textContent = '$' + p.toFixed(2);
+
+  const pnl = liquidated ? -1000 : (p - ENTRY) / ENTRY * 10 * 1000;
+  $('pnl').textContent = 'Lãi/lỗ vị thế: ' + (pnl > 0 ? '+' : '') + money(pnl);
+  $('pnl').className = 'pnl ' + (pnl >= 0 ? 'good' : 'bad');
+
+  $('posBadge').textContent = liquidated ? 'Đã thanh lý' : 'Đang mở';
+  $('posBadge').className = 'badge ' + (liquidated ? 'b-liq' : 'b-on');
+  $('margin').textContent = liquidated ? '$0' : '$1,000';
+  $('liqToast').classList.toggle('show', liquidated);
+
+  $('insBadge').textContent = yesWon ? 'Đã bồi thường' : noWon ? 'Hết hạn' : insured ? 'Đang hiệu lực' : 'Chưa mua';
+  $('insBadge').className = 'badge ' + (yesWon ? 'b-paid' : noWon ? 'b-off' : insured ? 'b-on' : 'b-off');
+  const btn = $('buyBtn');
+  btn.classList.toggle('press', i >= BUY - 6 && i < BUY);
+  btn.classList.toggle('done', insured);
+  btn.textContent = insured ? 'Đã mua bảo hiểm' : 'Mua bảo hiểm · $50';
+  $('wallet').textContent = money(500 - (insured ? 50 : 0) + (yesWon ? 1000 : 0));
+
+  // thị trường YES/NO
+  $('mktBadge').textContent = yesWon ? 'Kết quả: CÓ chạm' : noWon ? 'Kết quả: KHÔNG chạm' : 'Đang mở';
+  $('mktBadge').className = 'badge ' + (yesWon ? 'b-liq' : noWon ? 'b-on' : 'b-off');
+  ['pYou','pLan','pHuy'].forEach(id => $(id).classList.toggle('wait', !insured));
+  $('sYou').textContent = insured ? 'Giữ 1,000 YES · đã trả $50' : 'Chưa tham gia';
+  $('sLan').textContent = insured ? 'Giữ 600 NO · đã đặt $570' : 'Đang chào bán NO giá $0.95';
+  $('sHuy').textContent = insured ? 'Giữ 400 NO · đã đặt $380' : 'Đang chào bán NO giá $0.95';
+  $('pot').textContent = money(insured && !resolved ? 1000 : 0) + (resolved ? ' · đã trả hết cho bên thắng' : insured ? ' = $50 + $570 + $380' : '');
+  if (yesWon){
+    setRes('rYou', 'Nhận $1,000', 'good');
+    setRes('rLan', 'Mất $570', 'bad');
+    setRes('rHuy', 'Mất $380 (lệnh short của Huy đang lãi bù lại)', 'bad');
+  } else if (noWon){
+    setRes('rYou', 'Mất $50 phí', 'bad');
+    setRes('rLan', 'Nhận $600 · lãi $30', 'good');
+    setRes('rHuy', 'Nhận $400 · lãi $20', 'good');
+  } else { setRes('rYou', ''); setRes('rLan', ''); setRes('rHuy', ''); }
+
+  let s = 0;
+  for (let k = 0; k < sc.steps.length; k++) if (i >= sc.steps[k][0]) s = k;
+  $('stepLbl').textContent = 'Bước ' + (s + 1) + ' / ' + sc.steps.length;
+  $('capTxt').textContent = sc.steps[s][1];
+  const focus = [['cPos','cChart'], ['cMarket'], ['cIns','cMarket'], ['cChart'], ['cPos','cChart'], ['cMarket','cIns']][s];
+  ['cChart','cPos','cIns','cMarket'].forEach(id => $(id).classList.toggle('focus', focus.includes(id)));
+
+  const showSum = i >= sc.resolve + 20;
+  $('summary').classList.toggle('show', showSum);
+  if (showSum){
+    $('sumT1').textContent = 'Bạn, nếu không mua bảo hiểm';
+    $('sumT2').textContent = 'Bạn, có mua bảo hiểm';
+    if (sc.touch){
+      $('sumV1').textContent = '−$1,000'; $('sumV1').className = 'big bad';
+      $('sumD1').textContent = 'Mất toàn bộ ký quỹ';
+      $('sumV2').textContent = '−$50'; $('sumV2').className = 'big good';
+      $('sumD2').textContent = 'Chỉ mất phí, còn vốn vào lại lệnh';
+    } else {
+      $('sumV1').textContent = '$0'; $('sumV1').className = 'big';
+      $('sumD1').textContent = 'Không tốn gì, vị thế vẫn còn';
+      $('sumV2').textContent = '−$50'; $('sumV2').className = 'big bad';
+      $('sumD2').textContent = 'Mất phí bảo hiểm, vị thế vẫn còn';
+    }
+  }
+  $('barFill').style.width = (i / N * 100) + '%';
+}
+
+function setPlaying(v){ playing = v; $('playBtn').textContent = v ? 'Tạm dừng' : 'Phát'; }
+function restart(){ i = 0; setPlaying(true); render(); }
+function pick(key){
+  sc = scenarios[key];
+  $('tabA').classList.toggle('on', key === 'A');
+  $('tabB').classList.toggle('on', key === 'B');
+  restart();
+}
+setInterval(() => {
+  if (!playing) return;
+  if (i < N) { i++; render(); } else setPlaying(false);
+}, TICK);
+$('playBtn').onclick = () => { if (i >= N) i = 0; setPlaying(!playing); };
+$('replayBtn').onclick = restart;
+$('tabA').onclick = () => pick('A');
+$('tabB').onclick = () => pick('B');
+$('bar').onclick = e => {
+  const r = $('bar').getBoundingClientRect();
+  i = Math.max(0, Math.min(N, Math.round((e.clientX - r.left) / r.width * N)));
+  render();
+};
+render();
+</script>
+</body>
+</html>

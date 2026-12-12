@@ -1,0 +1,528 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Parachute UI Demo</title>
+<style>
+:root{
+  --bg:#0a0c10; --panel:#11141a; --panel2:#171b23; --line:#232833; --text:#e9ecf1; --muted:#7f8898;
+  --accent:#8b7bff; --accent-soft:#221f45; --long:#2fd08c; --long-soft:#0f2e22;
+  --short:#ff5d73; --short-soft:#3a1820; --warn:#f2b84b; --warn-soft:#33280f;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer}
+.num{font-variant-numeric:tabular-nums}
+.muted{color:var(--muted)} .long{color:var(--long)} .short{color:var(--short)} .acc{color:var(--accent)}
+
+.nav{display:flex;align-items:center;gap:18px;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--panel);flex-wrap:wrap}
+.logo{display:flex;align-items:center;gap:8px;font-weight:700;font-size:16px}
+.nav nav{display:flex;gap:4px}
+.nav nav button{background:none;border:0;padding:7px 12px;border-radius:8px;color:var(--muted);font-weight:600}
+.nav nav button.on{background:var(--panel2);color:var(--text)}
+.nav .right{margin-left:auto;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.pill{border:1px solid var(--line);border-radius:999px;padding:4px 10px;font-size:12px;color:var(--warn)}
+.ghost{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:6px 10px}
+.wallet{background:var(--accent-soft);color:var(--accent);border-radius:8px;padding:6px 10px;font-weight:600}
+.banner{background:var(--warn-soft);color:var(--warn);font-size:12.5px;padding:6px 16px}
+
+main{padding:12px 16px;max-width:1280px;margin:0 auto}
+.page{display:none} .page.on{display:block}
+.trade{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:12px}
+@media (max-width:900px){.trade{grid-template-columns:1fr}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px}
+.card h2{margin:0 0 10px;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.stack{display:flex;flex-direction:column;gap:12px;min-width:0}
+
+.mhead{display:flex;gap:22px;align-items:center;flex-wrap:wrap}
+.mhead .sym{font-weight:700;font-size:16px}
+.mhead .px{font-size:24px;font-weight:700}
+.stat{display:flex;flex-direction:column;font-size:12px}
+.stat b{font-size:13.5px;font-weight:600}
+svg{display:block;width:100%;height:auto}
+.sim{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px;padding-top:10px;border-top:1px dashed var(--line)}
+.sim button{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:6px 10px}
+
+.seg{display:grid;grid-template-columns:1fr 1fr;background:var(--panel2);border-radius:10px;padding:3px;gap:3px}
+.seg button{border:0;background:none;border-radius:8px;padding:9px;font-weight:700;color:var(--muted)}
+.seg button.on.l{background:var(--long-soft);color:var(--long)}
+.seg button.on.s{background:var(--short-soft);color:var(--short)}
+label.f{display:block;margin-top:12px;font-size:12px;color:var(--muted)}
+.inp{display:flex;align-items:center;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:0 10px;margin-top:4px}
+.inp input{flex:1;min-width:0;background:none;border:0;outline:0;padding:10px 0;font-size:16px;font-weight:600}
+input[type=range]{width:100%;accent-color:var(--accent);margin-top:8px}
+.kv{display:flex;justify-content:space-between;gap:8px;padding:3px 0}
+.kv span:first-child{color:var(--muted)}
+.cover{margin-top:14px;border:1px solid var(--accent);background:var(--accent-soft);border-radius:12px;padding:12px}
+.cover.off{border-color:var(--line);background:var(--panel2)}
+.cover .top{display:flex;justify-content:space-between;align-items:center;font-weight:700}
+.sw{width:40px;height:22px;border-radius:999px;border:0;background:var(--line);position:relative;padding:0}
+.sw i{position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;transition:left .15s}
+.sw.on{background:var(--accent)} .sw.on i{left:21px}
+.chips{display:flex;gap:6px;margin-top:6px}
+.chips button{flex:1;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px}
+.chips button.on{border-color:var(--accent);color:var(--accent);font-weight:700}
+.cta{width:100%;margin-top:14px;border:0;border-radius:10px;padding:13px;font-weight:700;font-size:15px;color:#06130d;background:var(--long)}
+.cta.s{background:var(--short);color:#1a0508}
+.cta:disabled{opacity:.45;cursor:not-allowed}
+.err{color:var(--warn);font-size:12.5px;margin-top:6px;min-height:18px}
+
+.tw{overflow-x:auto}
+table{width:100%;border-collapse:collapse;min-width:560px}
+th{font-size:11.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);text-align:left;font-weight:600;padding:6px 8px;border-bottom:1px solid var(--line)}
+td{padding:9px 8px;border-bottom:1px solid var(--line)}
+.tag{display:inline-block;border-radius:6px;padding:1px 8px;font-size:12px;font-weight:700}
+.tg-l{background:var(--long-soft);color:var(--long)} .tg-s{background:var(--short-soft);color:var(--short)}
+.tg-a{background:var(--accent-soft);color:var(--accent)} .tg-m{background:var(--panel2);color:var(--muted)}
+.sm{background:var(--panel2);border:1px solid var(--line);border-radius:7px;padding:4px 10px}
+.empty{color:var(--muted);padding:14px 8px}
+
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+@media (max-width:760px){.stats{grid-template-columns:1fr 1fr}}
+.big{font-size:22px;font-weight:700}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}
+@media (max-width:760px){.two{grid-template-columns:1fr}}
+.meter{height:8px;border-radius:4px;background:var(--panel2);overflow:hidden;margin-top:6px}
+.meter i{display:block;height:100%;background:var(--accent)}
+.btn2{border:0;border-radius:10px;padding:11px 14px;font-weight:700;background:var(--accent);color:#0b0920}
+.btn3{border:1px solid var(--line);border-radius:10px;padding:11px 14px;font-weight:600;background:var(--panel2)}
+.toasts{position:fixed;right:16px;bottom:16px;display:flex;flex-direction:column;gap:8px;z-index:9;max-width:340px}
+.toast{background:var(--panel2);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:10px;padding:10px 12px;box-shadow:0 8px 24px rgba(0,0,0,.5)}
+.toast.g{border-left-color:var(--long)} .toast.b{border-left-color:var(--short)}
+.toast b{display:block}
+</style>
+</head>
+<body>
+<header class="nav">
+  <div class="logo">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none"><path d="M3 11a9 9 0 0118 0H3z" fill="var(--accent)"/><path d="M3 11l9 10 9-10M9 11l3 10 3-10" stroke="var(--accent)" stroke-width="1.4"/></svg>
+    Parachute
+  </div>
+  <nav>
+    <button data-tab="trade" class="on" data-t="navTrade"></button>
+    <button data-tab="markets" data-t="navMarkets"></button>
+    <button data-tab="earn" data-t="navEarn"></button>
+  </nav>
+  <div class="right">
+    <span class="pill">Devnet</span>
+    <button class="ghost" id="lang">EN</button>
+    <span class="wallet num">7xKp…3fQ9 · <span id="navBal"></span></span>
+  </div>
+</header>
+<div class="banner" data-t="banner"></div>
+
+<main>
+  <!-- TRADE -->
+  <section class="page on" id="page-trade">
+    <div class="trade">
+      <div class="stack">
+        <div class="card">
+          <div class="mhead">
+            <div class="sym">SOL-PERP</div>
+            <div class="px num" id="px"></div>
+            <div class="stat"><span class="muted" data-t="chg"></span><b class="num" id="chg"></b></div>
+            <div class="stat"><span class="muted" data-t="funding"></span><b class="num long">+0.0041%</b></div>
+            <div class="stat"><span class="muted" data-t="oi"></span><b class="num">$48.2M</b></div>
+          </div>
+          <svg id="chart" viewBox="0 0 800 300" style="margin-top:10px"></svg>
+          <div class="sim">
+            <span class="muted" data-t="simLbl"></span>
+            <button id="simDown" data-t="simDown"></button>
+            <button id="simUp" data-t="simUp"></button>
+            <button id="simReset" data-t="simReset"></button>
+          </div>
+        </div>
+        <div class="card">
+          <h2 data-t="positions"></h2>
+          <div class="tw" id="posTbl"></div>
+        </div>
+        <div class="card">
+          <h2 data-t="myCover"></h2>
+          <div class="tw" id="covTbl"></div>
+        </div>
+      </div>
+
+      <div class="card" id="order">
+        <div class="seg">
+          <button id="bLong" class="on l">Long</button>
+          <button id="bShort" class="s">Short</button>
+        </div>
+        <label class="f"><span data-t="margin"></span>
+          <div class="inp"><input id="margin" type="number" min="10" step="10" value="1000"><span class="muted">USDC</span></div>
+        </label>
+        <label class="f"><span data-t="leverage"></span> <b class="num" id="levLbl" style="color:var(--text)"></b>
+          <input id="lev" type="range" min="2" max="20" value="10">
+        </label>
+        <div style="margin-top:10px">
+          <div class="kv"><span data-t="size"></span><b class="num" id="oSize"></b></div>
+          <div class="kv"><span data-t="entry"></span><b class="num" id="oEntry"></b></div>
+          <div class="kv"><span data-t="liqPx"></span><b class="num short" id="oLiq"></b></div>
+        </div>
+
+        <div class="cover" id="coverBox">
+          <div class="top"><span data-t="coverTitle"></span><button class="sw on" id="coverSw" aria-label="cover"><i></i></button></div>
+          <div id="coverBody">
+            <div class="muted" style="font-size:12.5px;margin-top:4px" id="coverDesc"></div>
+            <label class="f"><span data-t="covAmt"></span> <b class="num" id="covLbl" style="color:var(--text)"></b>
+              <input id="cov" type="range" min="10" max="100" step="10" value="100">
+            </label>
+            <label class="f" data-t="duration"></label>
+            <div class="chips" id="durChips">
+              <button data-d="1">1h</button><button data-d="24" class="on">24h</button><button data-d="168">7d</button>
+            </div>
+            <div style="margin-top:10px">
+              <div class="kv"><span data-t="yesPx"></span><b class="num" id="oQ"></b></div>
+              <div class="kv"><span data-t="premium"></span><b class="num acc" id="oPrem"></b></div>
+              <div class="kv"><span data-t="payout"></span><b class="num long" id="oPay"></b></div>
+            </div>
+          </div>
+        </div>
+
+        <div style="margin-top:12px">
+          <div class="kv"><span data-t="total"></span><b class="num" id="oTotal"></b></div>
+          <div class="kv"><span data-t="balance"></span><b class="num" id="oBal"></b></div>
+        </div>
+        <button class="cta" id="cta"></button>
+        <div class="err" id="err"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- MARKETS -->
+  <section class="page" id="page-markets">
+    <div class="card">
+      <h2 data-t="mktTitle"></h2>
+      <div class="muted" style="margin-bottom:10px" data-t="mktDesc"></div>
+      <div class="tw" id="mktTbl"></div>
+    </div>
+  </section>
+
+  <!-- EARN -->
+  <section class="page" id="page-earn">
+    <div class="stats">
+      <div class="card"><h2 data-t="tvl"></h2><div class="big num" id="eTvl"></div></div>
+      <div class="card"><h2 data-t="locked"></h2><div class="big num" id="eLocked"></div><div class="meter"><i id="eUtil"></i></div></div>
+      <div class="card"><h2 data-t="apy"></h2><div class="big num long">18.4%</div><div class="muted" style="font-size:12px" data-t="apyNote"></div></div>
+      <div class="card"><h2 data-t="yourDep"></h2><div class="big num" id="eYou"></div></div>
+    </div>
+    <div class="two">
+      <div class="card">
+        <h2 data-t="depTitle"></h2>
+        <div class="muted" data-t="depDesc"></div>
+        <div class="inp" style="margin-top:10px"><input id="depAmt" type="number" min="10" step="10" value="500"><span class="muted">USDC</span></div>
+        <div style="display:flex;gap:8px;margin-top:10px">
+          <button class="btn2" id="depBtn" data-t="deposit"></button>
+          <button class="btn3" id="wdBtn" data-t="withdraw"></button>
+        </div>
+        <div class="err" id="depErr"></div>
+      </div>
+      <div class="card">
+        <h2 data-t="riskTitle"></h2>
+        <div class="kv"><span data-t="rWin"></span><b class="num long" data-t="rWinV"></b></div>
+        <div class="kv"><span data-t="rLose"></span><b class="num short" data-t="rLoseV"></b></div>
+        <div class="kv"><span data-t="rCap"></span><b class="num">30%</b></div>
+        <div class="kv"><span data-t="rFees"></span><b class="num" id="eFees"></b></div>
+        <div class="muted" style="font-size:12.5px;margin-top:8px" data-t="riskNote"></div>
+      </div>
+    </div>
+  </section>
+</main>
+<div class="toasts" id="toasts"></div>
+
+<script>
+const T = {
+  vi: {
+    navTrade:'Giao dịch', navMarkets:'Thị trường bảo hiểm', navEarn:'Gửi tiền kiếm lãi',
+    banner:'Bản mô phỏng giao diện. Giá, số dư và ví đều là giả lập, chưa kết nối blockchain. Tên Parachute là tên tạm.',
+    chg:'Thay đổi phiên', funding:'Funding / giờ', oi:'Open interest',
+    simLbl:'Điều khiển demo:', simDown:'Giá sập 11%', simUp:'Giá tăng 11%', simReset:'Về $200',
+    positions:'Vị thế', myCover:'Bảo hiểm của bạn',
+    margin:'Ký quỹ', leverage:'Đòn bẩy', size:'Cỡ lệnh', entry:'Giá vào lệnh', liqPx:'Giá thanh lý',
+    coverTitle:'Bảo hiểm thanh lý', covAmt:'Mức bảo hiểm', duration:'Thời hạn',
+    yesPx:'Giá YES', premium:'Phí bảo hiểm', payout:'Nhận nếu bị thanh lý',
+    total:'Tổng cần trả', balance:'Số dư ví',
+    coverDescL:p=>`Trả đủ nếu SOL chạm ${p} (phía dưới) trước khi hết hạn.`,
+    coverDescS:p=>`Trả đủ nếu SOL chạm ${p} (phía trên) trước khi hết hạn.`,
+    ctaL:'Mở Long', ctaS:'Mở Short', withCover:' + Bảo hiểm',
+    eBal:'Số dư ví không đủ.', eVault:'Quỹ không còn đủ hạn mức cho mức bảo hiểm này.', eMin:'Ký quỹ tối thiểu là $10.',
+    thMarket:'Thị trường', thSide:'Hướng', thSize:'Cỡ lệnh', thEntry:'Giá vào', thLiq:'Giá thanh lý', thPnl:'Lãi/lỗ', thCover:'Bảo hiểm', close:'Đóng',
+    thCond:'Điều kiện trả', thCov:'Mức bảo hiểm', thPrem:'Phí đã trả', thExp:'Còn lại', thStatus:'Trạng thái',
+    noPos:'Chưa có vị thế. Mở một lệnh ở khung bên phải.', noCov:'Chưa có bảo hiểm nào.',
+    covered:'Có', none:'Không', active:'Đang hiệu lực', paid:'Đã bồi thường', touchBelow:p=>`SOL chạm ${p} ↓`, touchAbove:p=>`SOL chạm ${p} ↑`,
+    tOpen:'Đã mở vị thế', tOpenD:(s,m,p)=>`${s} SOL-PERP, ký quỹ ${m}` + (p?`, phí bảo hiểm ${p}`:''),
+    tLiq:'Vị thế bị thanh lý', tLiqD:m=>`Mất ${m} ký quỹ.`,
+    tPaid:'Bảo hiểm đã chi trả', tPaidD:m=>`+${m} USDC đã vào ví của bạn.`,
+    tClose:'Đã đóng vị thế', tCloseD:m=>`Nhận về ${m}.`,
+    mktTitle:'Thị trường bảo hiểm đang mở', mktDesc:'Mỗi dòng là một câu hỏi YES/NO. Mua YES là mua bảo hiểm; quỹ LP đứng phe NO. Giá cập nhật theo giá SOL.',
+    thQ:'Câu hỏi', thDur:'Thời hạn', thYes:'Giá YES', thNo:'Giá NO', thLocked:'Tiền đang khóa', thYours:'Của bạn',
+    tvl:'Tổng quỹ', locked:'Đang khóa để chi trả', apy:'Lợi suất 30 ngày', apyNote:'Số minh họa, không phải cam kết', yourDep:'Bạn đã gửi',
+    depTitle:'Gửi USDC vào quỹ', depDesc:'Quỹ đứng phe NO cho mọi gói bảo hiểm và nhận 90% phí. Bạn có thể lỗ khi thị trường biến động mạnh.',
+    deposit:'Gửi', withdraw:'Rút toàn bộ',
+    riskTitle:'Rủi ro của quỹ', rWin:'Ngày bình thường', rWinV:'Thu phí', rLose:'Ngày giá chạm mức thanh lý', rLoseV:'Chi bồi thường',
+    rCap:'Trần bán bảo hiểm so với quỹ', rFees:'Phí nền tảng đã thu', riskNote:'Phí bảo hiểm tự tăng khi quỹ bị dùng nhiều hoặc khi giá tiến gần mức thanh lý.',
+    eDep:'Số tiền không hợp lệ hoặc vượt số dư.', eWd:'Không đủ tiền chưa khóa để rút.', tDep:'Đã gửi vào quỹ', tWd:'Đã rút khỏi quỹ',
+  },
+  en: {
+    navTrade:'Trade', navMarkets:'Cover markets', navEarn:'Earn',
+    banner:'UI mockup. Prices, balances and wallet are simulated; nothing is connected to a blockchain. Parachute is a placeholder name.',
+    chg:'Session change', funding:'Funding / h', oi:'Open interest',
+    simLbl:'Demo controls:', simDown:'Crash 11%', simUp:'Pump 11%', simReset:'Back to $200',
+    positions:'Positions', myCover:'Your cover',
+    margin:'Margin', leverage:'Leverage', size:'Size', entry:'Entry price', liqPx:'Liq. price',
+    coverTitle:'Liquidation cover', covAmt:'Coverage', duration:'Duration',
+    yesPx:'YES price', premium:'Premium', payout:'Payout if liquidated',
+    total:'Total cost', balance:'Wallet balance',
+    coverDescL:p=>`Pays in full if SOL touches ${p} (below) before expiry.`,
+    coverDescS:p=>`Pays in full if SOL touches ${p} (above) before expiry.`,
+    ctaL:'Open Long', ctaS:'Open Short', withCover:' + Cover',
+    eBal:'Insufficient wallet balance.', eVault:'The vault has no capacity left for this coverage.', eMin:'Minimum margin is $10.',
+    thMarket:'Market', thSide:'Side', thSize:'Size', thEntry:'Entry', thLiq:'Liq. price', thPnl:'PnL', thCover:'Cover', close:'Close',
+    thCond:'Pays when', thCov:'Coverage', thPrem:'Premium paid', thExp:'Time left', thStatus:'Status',
+    noPos:'No positions yet. Open one in the panel on the right.', noCov:'No cover yet.',
+    covered:'Yes', none:'No', active:'Active', paid:'Paid out', touchBelow:p=>`SOL touches ${p} ↓`, touchAbove:p=>`SOL touches ${p} ↑`,
+    tOpen:'Position opened', tOpenD:(s,m,p)=>`${s} SOL-PERP, margin ${m}` + (p?`, premium ${p}`:''),
+    tLiq:'Position liquidated', tLiqD:m=>`Lost ${m} margin.`,
+    tPaid:'Cover paid out', tPaidD:m=>`+${m} USDC sent to your wallet.`,
+    tClose:'Position closed', tCloseD:m=>`Received ${m}.`,
+    mktTitle:'Open cover markets', mktDesc:'Each row is a YES/NO question. Buying YES is buying cover; the LP vault takes the NO side. Prices follow SOL.',
+    thQ:'Question', thDur:'Duration', thYes:'YES price', thNo:'NO price', thLocked:'Collateral locked', thYours:'Yours',
+    tvl:'Vault TVL', locked:'Locked for payouts', apy:'30d yield', apyNote:'Illustrative, not a promise', yourDep:'Your deposit',
+    depTitle:'Deposit USDC into the vault', depDesc:'The vault takes the NO side of every cover and earns 90% of premiums. You can lose money in volatile markets.',
+    deposit:'Deposit', withdraw:'Withdraw all',
+    riskTitle:'Vault risk', rWin:'Normal days', rWinV:'Earns premiums', rLose:'Days price touches liq. levels', rLoseV:'Pays out cover',
+    rCap:'Max cover sold vs vault', rFees:'Platform fees collected', riskNote:'Premiums rise automatically as the vault fills up or as price nears the liquidation level.',
+    eDep:'Invalid amount or above balance.', eWd:'Not enough unlocked funds to withdraw.', tDep:'Deposited into vault', tWd:'Withdrawn from vault',
+  }
+};
+const S = {
+  lang:'vi', price:200, open:200, hist:[], target:null, wallet:2500,
+  side:'long', margin:1000, lev:10, coverOn:true, covPct:100, dur:24,
+  positions:[], covers:[], nextId:1,
+  vault:{tvl:248500, lockedOther:61200, yours:0, fees:0},
+};
+const $ = id => document.getElementById(id);
+const t = k => T[S.lang][k];
+const usd = (n, d=2) => (n < 0 ? '−$' : '$') + Math.abs(n).toLocaleString('en-US', {minimumFractionDigits:d, maximumFractionDigits:d});
+const SIGMA = 0.045, CAP = 0.30;
+
+function phi(x){ // CDF chuẩn
+  const k = 1 / (1 + 0.2316419 * Math.abs(x));
+  const d = 0.3989423 * Math.exp(-x*x/2);
+  const p = d * k * (0.3193815 + k*(-0.3565638 + k*(1.781478 + k*(-1.821256 + k*1.330274))));
+  return x > 0 ? 1 - p : p;
+}
+function lockedTotal(){ return S.vault.lockedOther + S.covers.filter(c => c.status === 'active').reduce((a, c) => a + c.coverage, 0); }
+function yesPrice(spot, strike, hours){
+  const dist = Math.abs(Math.log(strike / spot));
+  const touch = 2 * (1 - phi(dist / (SIGMA * Math.sqrt(hours / 24))));
+  const util = lockedTotal() / S.vault.tvl;
+  return Math.min(0.95, Math.max(0.005, touch * 1.25 + 0.004 + util * 0.02));
+}
+function liqPrice(side, entry, lev){ return side === 'long' ? entry * (1 - 1/lev + 0.01) : entry * (1 + 1/lev - 0.01); }
+function quote(){
+  const liq = liqPrice(S.side, S.price, S.lev);
+  const coverage = S.coverOn ? S.margin * S.covPct / 100 : 0;
+  const q = yesPrice(S.price, liq, S.dur);
+  return { liq, coverage, q, premium: coverage * q, size: S.margin * S.lev };
+}
+
+function toast(title, body, cls){
+  const el = document.createElement('div');
+  el.className = 'toast ' + (cls || '');
+  el.innerHTML = `<b>${title}</b><span class="muted">${body}</span>`;
+  $('toasts').appendChild(el);
+  setTimeout(() => el.remove(), 5200);
+}
+
+function applyLang(){
+  document.documentElement.lang = S.lang;
+  document.querySelectorAll('[data-t]').forEach(el => el.textContent = t(el.dataset.t));
+  $('lang').textContent = S.lang === 'vi' ? 'EN' : 'VI';
+  renderAll();
+}
+
+function renderOrder(){
+  const o = quote();
+  $('bLong').className = 'l' + (S.side === 'long' ? ' on' : '');
+  $('bShort').className = 's' + (S.side === 'short' ? ' on' : '');
+  $('levLbl').textContent = S.lev + 'x';
+  $('oSize').textContent = usd(o.size, 0);
+  $('oEntry').textContent = usd(S.price);
+  $('oLiq').textContent = usd(o.liq);
+  $('coverBox').classList.toggle('off', !S.coverOn);
+  $('coverSw').classList.toggle('on', S.coverOn);
+  $('coverBody').style.display = S.coverOn ? '' : 'none';
+  $('coverDesc').textContent = (S.side === 'long' ? t('coverDescL') : t('coverDescS'))(usd(o.liq));
+  $('covLbl').textContent = S.covPct + '% · ' + usd(o.coverage, 0);
+  $('oQ').textContent = '$' + o.q.toFixed(3);
+  $('oPrem').textContent = usd(o.premium);
+  $('oPay').textContent = usd(o.coverage, 0);
+  $('oTotal').textContent = usd(S.margin + o.premium);
+  $('oBal').textContent = usd(S.wallet);
+  $('navBal').textContent = usd(S.wallet, 0);
+  const cta = $('cta');
+  cta.className = 'cta' + (S.side === 'short' ? ' s' : '');
+  cta.textContent = (S.side === 'long' ? t('ctaL') : t('ctaS')) + (S.coverOn ? t('withCover') : '');
+  let err = '';
+  if (!(S.margin >= 10)) err = t('eMin');
+  else if (S.margin + o.premium > S.wallet) err = t('eBal');
+  else if (lockedTotal() + o.coverage > S.vault.tvl * CAP) err = t('eVault');
+  cta.disabled = !!err; $('err').textContent = err;
+}
+
+function pnlOf(p){ return (p.side === 'long' ? 1 : -1) * (S.price - p.entry) / p.entry * p.size; }
+function left(ms){
+  const s = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60);
+  return h >= 24 ? Math.floor(h / 24) + 'd ' + (h % 24) + 'h' : h + 'h ' + String(m).padStart(2, '0') + 'm';
+}
+function renderTables(){
+  $('posTbl').innerHTML = !S.positions.length ? `<div class="empty">${t('noPos')}</div>` :
+    `<table><tr><th>${t('thMarket')}</th><th>${t('thSide')}</th><th>${t('thSize')}</th><th>${t('thEntry')}</th><th>${t('thLiq')}</th><th>${t('thPnl')}</th><th>${t('thCover')}</th><th></th></tr>` +
+    S.positions.map(p => { const pnl = pnlOf(p); return `<tr>
+      <td>SOL-PERP</td>
+      <td><span class="tag ${p.side === 'long' ? 'tg-l' : 'tg-s'}">${p.side === 'long' ? 'Long' : 'Short'} ${p.lev}x</span></td>
+      <td class="num">${usd(p.size, 0)}</td><td class="num">${usd(p.entry)}</td><td class="num short">${usd(p.liq)}</td>
+      <td class="num ${pnl >= 0 ? 'long' : 'short'}">${pnl >= 0 ? '+' : ''}${usd(pnl)}</td>
+      <td>${p.covered ? `<span class="tag tg-a">${t('covered')}</span>` : `<span class="tag tg-m">${t('none')}</span>`}</td>
+      <td><button class="sm" data-close="${p.id}">${t('close')}</button></td></tr>`; }).join('') + '</table>';
+  $('covTbl').innerHTML = !S.covers.length ? `<div class="empty">${t('noCov')}</div>` :
+    `<table><tr><th>${t('thCond')}</th><th>${t('thCov')}</th><th>${t('thPrem')}</th><th>${t('thExp')}</th><th>${t('thStatus')}</th></tr>` +
+    S.covers.map(c => `<tr>
+      <td>${(c.dir === 'below' ? t('touchBelow') : t('touchAbove'))(usd(c.strike))}</td>
+      <td class="num">${usd(c.coverage, 0)}</td><td class="num">${usd(c.premium)}</td>
+      <td class="num">${c.status === 'active' ? left(c.expires - Date.now()) : '—'}</td>
+      <td><span class="tag ${c.status === 'paid' ? 'tg-l' : 'tg-a'}">${t(c.status)}</span></td></tr>`).join('') + '</table>';
+}
+
+function renderChart(){
+  const W = 800, H = 300, h = S.hist;
+  const lines = S.positions.map(p => p.liq);
+  let lo = Math.min(...h, ...lines), hi = Math.max(...h, ...lines);
+  const pad = Math.max(1.5, (hi - lo) * 0.12); lo -= pad; hi += pad;
+  const y = p => H - (p - lo) / (hi - lo) * H, x = i => i / 139 * (W - 70);
+  const pts = h.map((p, i) => x(i).toFixed(1) + ',' + y(p).toFixed(1)).join(' ');
+  const lastX = x(h.length - 1), lastY = y(S.price);
+  let g = '';
+  for (let k = 0; k <= 4; k++){
+    const v = lo + (hi - lo) * k / 4;
+    g += `<line x1="0" x2="${W}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)" stroke-width="1"/><text x="${W - 4}" y="${y(v) - 4}" text-anchor="end" font-size="11" fill="var(--muted)">${v.toFixed(1)}</text>`;
+  }
+  const liqs = S.positions.map(p => `<line x1="0" x2="${W - 70}" y1="${y(p.liq)}" y2="${y(p.liq)}" stroke="var(--short)" stroke-dasharray="6 4" stroke-width="1.4"/>
+    <text x="6" y="${y(p.liq) - 5}" font-size="11" fill="var(--short)">${t('liqPx')} ${p.liq.toFixed(2)}${p.covered ? ' · ' + t('coverTitle') : ''}</text>`).join('');
+  $('chart').innerHTML = `<defs><linearGradient id="gr" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--accent)" stop-opacity=".28"/><stop offset="1" stop-color="var(--accent)" stop-opacity="0"/></linearGradient></defs>
+    ${g}<polygon points="0,${H} ${pts} ${lastX},${H}" fill="url(#gr)"/>
+    <polyline points="${pts}" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round"/>${liqs}
+    <circle cx="${lastX}" cy="${lastY}" r="4" fill="var(--accent)"/>`;
+  $('px').textContent = usd(S.price);
+  const ch = (S.price - S.open) / S.open * 100;
+  $('chg').textContent = (ch >= 0 ? '+' : '') + ch.toFixed(2) + '%';
+  $('chg').className = 'num ' + (ch >= 0 ? 'long' : 'short');
+}
+
+const MKTS = [[0.91,'below',24,18400],[0.94,'below',24,9200],[0.88,'below',168,14100],[1.09,'above',24,11300],[1.06,'above',24,5600],[1.12,'above',168,2600]];
+function renderMarkets(){
+  const rows = MKTS.map(([m, dir, dur, locked]) => ({ strike: Math.round(200 * m), dir, dur, locked, yours: 0 }));
+  S.covers.filter(c => c.status === 'active').forEach(c => rows.unshift({ strike: c.strike, dir: c.dir, dur: c.dur, locked: c.coverage, yours: c.coverage }));
+  $('mktTbl').innerHTML = `<table><tr><th>${t('thQ')}</th><th>${t('thDur')}</th><th>${t('thYes')}</th><th>${t('thNo')}</th><th>${t('thLocked')}</th><th>${t('thYours')}</th></tr>` +
+    rows.map(r => { const q = yesPrice(S.price, r.strike, r.dur);
+      const hit = r.dir === 'below' ? S.lo <= r.strike : S.hi >= r.strike;
+      return `<tr>
+      <td>${(r.dir === 'below' ? t('touchBelow') : t('touchAbove'))(usd(r.strike))}</td>
+      <td>${r.dur >= 24 ? r.dur / 24 + 'd' : r.dur + 'h'}</td>
+      ${hit ? `<td colspan="2"><span class="tag tg-s">${S.lang === 'vi' ? 'Đã chạm · YES thắng' : 'Touched · YES wins'}</span></td>`
+            : `<td class="num short">$${q.toFixed(3)}</td><td class="num long">$${(1 - q).toFixed(3)}</td>`}
+      <td class="num">${usd(r.locked, 0)}</td>
+      <td>${r.yours ? `<span class="tag tg-a">${usd(r.yours, 0)} YES</span>` : '<span class="muted">—</span>'}</td></tr>`; }).join('') + '</table>';
+}
+function renderEarn(){
+  const locked = lockedTotal();
+  $('eTvl').textContent = usd(S.vault.tvl, 0);
+  $('eLocked').textContent = usd(locked, 0) + ' · ' + (locked / S.vault.tvl * 100).toFixed(1) + '%';
+  $('eUtil').style.width = Math.min(100, locked / (S.vault.tvl * CAP) * 100) + '%';
+  $('eYou').textContent = usd(S.vault.yours, 0);
+  $('eFees').textContent = usd(S.vault.fees);
+}
+function renderAll(){ renderChart(); renderOrder(); renderTables(); renderMarkets(); renderEarn(); }
+
+function openPosition(){
+  const o = quote();
+  S.wallet -= S.margin + o.premium;
+  const id = S.nextId++;
+  S.positions.push({ id, side: S.side, entry: S.price, margin: S.margin, lev: S.lev, size: o.size, liq: o.liq, covered: o.coverage > 0 });
+  if (o.coverage > 0){
+    S.covers.push({ id, strike: o.liq, dir: S.side === 'long' ? 'below' : 'above', coverage: o.coverage, premium: o.premium, dur: S.dur, expires: Date.now() + S.dur * 3600e3, status: 'active' });
+    S.vault.tvl += o.premium * 0.9; S.vault.fees += o.premium * 0.1;
+  }
+  toast(t('tOpen'), t('tOpenD')(S.side === 'long' ? 'Long' : 'Short', usd(S.margin, 0), o.premium ? usd(o.premium) : ''), 'g');
+  renderAll();
+}
+function closePosition(id){
+  const p = S.positions.find(x => x.id === id); if (!p) return;
+  const back = Math.max(0, p.margin + pnlOf(p));
+  S.wallet += back; S.positions = S.positions.filter(x => x.id !== id);
+  toast(t('tClose'), t('tCloseD')(usd(back)));
+  renderAll();
+}
+function tick(){
+  if (S.target != null){
+    S.price += (S.target - S.price) * 0.16 + (Math.random() - 0.5) * 0.25;
+    if (Math.abs(S.target - S.price) < 0.15) S.target = null;
+  } else S.price *= 1 + (Math.random() - 0.5) * 0.0035;
+  S.hist.push(S.price); if (S.hist.length > 140) S.hist.shift();
+  S.lo = Math.min(S.lo, S.price); S.hi = Math.max(S.hi, S.price);
+  S.positions.filter(p => p.side === 'long' ? S.price <= p.liq : S.price >= p.liq).forEach(p => {
+    S.positions = S.positions.filter(x => x !== p);
+    toast(t('tLiq'), t('tLiqD')(usd(p.margin, 0)), 'b');
+  });
+  S.covers.filter(c => c.status === 'active' && (c.dir === 'below' ? S.price <= c.strike : S.price >= c.strike)).forEach(c => {
+    c.status = 'paid'; S.wallet += c.coverage; S.vault.tvl -= c.coverage;
+    toast(t('tPaid'), t('tPaidD')(usd(c.coverage, 0)), 'g');
+  });
+  renderAll();
+}
+
+document.querySelectorAll('.nav nav button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('.nav nav button').forEach(x => x.classList.toggle('on', x === b));
+  document.querySelectorAll('.page').forEach(p => p.classList.toggle('on', p.id === 'page-' + b.dataset.tab));
+});
+$('lang').onclick = () => { S.lang = S.lang === 'vi' ? 'en' : 'vi'; applyLang(); };
+$('bLong').onclick = () => { S.side = 'long'; renderOrder(); };
+$('bShort').onclick = () => { S.side = 'short'; renderOrder(); };
+$('margin').oninput = e => { S.margin = parseFloat(e.target.value) || 0; renderOrder(); };
+$('lev').oninput = e => { S.lev = +e.target.value; renderOrder(); };
+$('cov').oninput = e => { S.covPct = +e.target.value; renderOrder(); };
+$('coverSw').onclick = () => { S.coverOn = !S.coverOn; renderOrder(); };
+$('durChips').onclick = e => {
+  if (!e.target.dataset.d) return;
+  S.dur = +e.target.dataset.d;
+  [...$('durChips').children].forEach(c => c.classList.toggle('on', c === e.target));
+  renderOrder();
+};
+$('cta').onclick = openPosition;
+$('posTbl').onclick = e => { if (e.target.dataset.close) closePosition(+e.target.dataset.close); };
+$('simDown').onclick = () => S.target = S.price * 0.89;
+$('simUp').onclick = () => S.target = S.price * 1.11;
+$('simReset').onclick = () => S.target = 200;
+$('depBtn').onclick = () => {
+  const a = parseFloat($('depAmt').value) || 0;
+  if (a <= 0 || a > S.wallet){ $('depErr').textContent = t('eDep'); return; }
+  $('depErr').textContent = ''; S.wallet -= a; S.vault.tvl += a; S.vault.yours += a;
+  toast(t('tDep'), usd(a, 0), 'g'); renderAll();
+};
+$('wdBtn').onclick = () => {
+  const a = S.vault.yours;
+  if (a <= 0 || S.vault.tvl - a < lockedTotal()){ $('depErr').textContent = t('eWd'); return; }
+  $('depErr').textContent = ''; S.wallet += a; S.vault.tvl -= a; S.vault.yours = 0;
+  toast(t('tWd'), usd(a, 0)); renderAll();
+};
+
+for (let i = 0; i < 140; i++) S.hist.push(200 + 1.4 * Math.sin(i / 9) + 0.7 * Math.sin(i / 3.1));
+S.price = S.hist[S.hist.length - 1];
+S.lo = S.hi = S.price;
+applyLang();
+setInterval(tick, 800);
+</script>
+</body>
+</html>
