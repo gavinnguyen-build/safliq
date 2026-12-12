@@ -1,4 +1,4 @@
-// Command setup initialises a freshly deployed Parachute program on devnet:
+// Command setup initialises a freshly deployed Safliq program on devnet:
 // it creates the config, test USDC mint and vault, pushes a first price and
 // seeds the vault with test USDC from the deployer so traders can buy cover.
 //
@@ -17,9 +17,9 @@ import (
 	"github.com/gagliardetto/solana-go"
 	"github.com/gagliardetto/solana-go/rpc"
 
-	"parachute/backend/internal/keeper"
-	"parachute/backend/internal/program"
-	"parachute/backend/internal/pyth"
+	"safliq/backend/internal/keeper"
+	"safliq/backend/internal/program"
+	"safliq/backend/internal/pyth"
 )
 
 func main() {

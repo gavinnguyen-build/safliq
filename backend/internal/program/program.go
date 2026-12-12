@@ -1,5 +1,5 @@
 // Package program builds instructions for, and decodes accounts of, the
-// Parachute Anchor program.
+// Safliq Anchor program.
 package program
 
 import (

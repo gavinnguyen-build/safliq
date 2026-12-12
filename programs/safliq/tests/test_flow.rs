@@ -1,4 +1,4 @@
-//! End-to-end tests of the Parachute program on LiteSVM.
+//! End-to-end tests of the Safliq program on LiteSVM.
 
 use {
     anchor_lang::{
@@ -8,7 +8,7 @@ use {
     },
     anchor_spl::associated_token::get_associated_token_address,
     litesvm::LiteSVM,
-    parachute::{Config, Cover, TraderStats, DIRECTION_ABOVE, DIRECTION_BELOW, STATUS_ACTIVE, STATUS_EXPIRED, STATUS_PAID},
+    safliq::{Config, Cover, TraderStats, DIRECTION_ABOVE, DIRECTION_BELOW, STATUS_ACTIVE, STATUS_EXPIRED, STATUS_PAID},
     solana_keypair::Keypair,
     solana_message::{Message, VersionedMessage},
     solana_signer::Signer,
@@ -30,22 +30,22 @@ struct Env {
 }
 
 fn pda(seed: &[u8]) -> Pubkey {
-    Pubkey::find_program_address(&[seed], &parachute::id()).0
+    Pubkey::find_program_address(&[seed], &safliq::id()).0
 }
 
 fn trader_pda(owner: &Pubkey) -> Pubkey {
-    Pubkey::find_program_address(&[b"trader", owner.as_ref()], &parachute::id()).0
+    Pubkey::find_program_address(&[b"trader", owner.as_ref()], &safliq::id()).0
 }
 
 fn cover_pda(id: u64) -> Pubkey {
-    Pubkey::find_program_address(&[b"cover", &id.to_le_bytes()], &parachute::id()).0
+    Pubkey::find_program_address(&[b"cover", &id.to_le_bytes()], &safliq::id()).0
 }
 
 impl Env {
     fn new() -> Self {
         let mut svm = LiteSVM::new();
-        let bytes = include_bytes!(concat!(env!("CARGO_TARGET_TMPDIR"), "/../deploy/parachute.so"));
-        svm.add_program(parachute::id(), bytes).unwrap();
+        let bytes = include_bytes!(concat!(env!("CARGO_TARGET_TMPDIR"), "/../deploy/safliq.so"));
+        svm.add_program(safliq::id(), bytes).unwrap();
         let admin = Keypair::new();
         let oracle = Keypair::new();
         svm.airdrop(&admin.pubkey(), 10_000_000_000).unwrap();
@@ -61,15 +61,15 @@ impl Env {
         };
         env.set_time(T0);
         let ix = Instruction::new_with_bytes(
-            parachute::id(),
-            &parachute::instruction::Initialize {
+            safliq::id(),
+            &safliq::instruction::Initialize {
                 oracle_authority: env.oracle.pubkey(),
                 fee_bps: 1_000,
                 sigma_bps: 450,
                 max_util_bps: 3_000,
             }
             .data(),
-            parachute::accounts::Initialize {
+            safliq::accounts::Initialize {
                 admin: env.admin.pubkey(),
                 config: env.config,
                 usdc_mint: env.usdc_mint,
@@ -106,9 +106,9 @@ impl Env {
         self.svm.airdrop(&kp.pubkey(), 1_000_000_000).unwrap();
         if usdc > 0 {
             let ix = Instruction::new_with_bytes(
-                parachute::id(),
-                &parachute::instruction::Faucet { amount: usdc }.data(),
-                parachute::accounts::Faucet {
+                safliq::id(),
+                &safliq::instruction::Faucet { amount: usdc }.data(),
+                safliq::accounts::Faucet {
                     user: kp.pubkey(),
                     config: self.config,
                     usdc_mint: self.usdc_mint,
@@ -155,9 +155,9 @@ impl Env {
 
     fn push_price_as(&mut self, price: u64, signer: &Keypair) -> Result<(), String> {
         let ix = Instruction::new_with_bytes(
-            parachute::id(),
-            &parachute::instruction::UpdatePrice { price }.data(),
-            parachute::accounts::UpdatePrice { oracle_authority: signer.pubkey(), config: self.config }
+            safliq::id(),
+            &safliq::instruction::UpdatePrice { price }.data(),
+            safliq::accounts::UpdatePrice { oracle_authority: signer.pubkey(), config: self.config }
                 .to_account_metas(None),
         );
         self.send(&[ix], signer)
@@ -165,9 +165,9 @@ impl Env {
 
     fn deposit(&mut self, lp: &Keypair, amount: u64) -> Result<(), String> {
         let ix = Instruction::new_with_bytes(
-            parachute::id(),
-            &parachute::instruction::Deposit { amount }.data(),
-            parachute::accounts::Deposit {
+            safliq::id(),
+            &safliq::instruction::Deposit { amount }.data(),
+            safliq::accounts::Deposit {
                 user: lp.pubkey(),
                 config: self.config,
                 usdc_mint: self.usdc_mint,
@@ -186,9 +186,9 @@ impl Env {
 
     fn withdraw(&mut self, lp: &Keypair, shares: u64) -> Result<(), String> {
         let ix = Instruction::new_with_bytes(
-            parachute::id(),
-            &parachute::instruction::Withdraw { shares }.data(),
-            parachute::accounts::Withdraw {
+            safliq::id(),
+            &safliq::instruction::Withdraw { shares }.data(),
+            safliq::accounts::Withdraw {
                 user: lp.pubkey(),
                 config: self.config,
                 usdc_mint: self.usdc_mint,
@@ -206,8 +206,8 @@ impl Env {
     fn buy(&mut self, trader: &Keypair, strike: u64, direction: u8, coverage: u64, duration: i64) -> Result<u64, String> {
         let id = self.config().cover_count;
         let ix = Instruction::new_with_bytes(
-            parachute::id(),
-            &parachute::instruction::BuyCover {
+            safliq::id(),
+            &safliq::instruction::BuyCover {
                 strike,
                 direction,
                 coverage,
@@ -215,7 +215,7 @@ impl Env {
                 max_premium: coverage,
             }
             .data(),
-            parachute::accounts::BuyCover {
+            safliq::accounts::BuyCover {
                 user: trader.pubkey(),
                 config: self.config,
                 usdc_mint: self.usdc_mint,
@@ -241,9 +241,9 @@ impl Env {
         while left > 0 {
             let chunk = left.min(10_000 * USDC);
             let ix = Instruction::new_with_bytes(
-                parachute::id(),
-                &parachute::instruction::Faucet { amount: chunk }.data(),
-                parachute::accounts::Faucet {
+                safliq::id(),
+                &safliq::instruction::Faucet { amount: chunk }.data(),
+                safliq::accounts::Faucet {
                     user: user.pubkey(),
                     config: self.config,
                     usdc_mint: self.usdc_mint,
@@ -262,9 +262,9 @@ impl Env {
     fn settle(&mut self, id: u64, cranker: &Keypair) -> Result<(), String> {
         let owner = self.cover(id).owner;
         let ix = Instruction::new_with_bytes(
-            parachute::id(),
-            &parachute::instruction::SettleCover {}.data(),
-            parachute::accounts::SettleCover {
+            safliq::id(),
+            &safliq::instruction::SettleCover {}.data(),
+            safliq::accounts::SettleCover {
                 cranker: cranker.pubkey(),
                 config: self.config,
                 usdc_mint: self.usdc_mint,
@@ -280,9 +280,9 @@ impl Env {
 
     fn expire(&mut self, id: u64, cranker: &Keypair) -> Result<(), String> {
         let ix = Instruction::new_with_bytes(
-            parachute::id(),
-            &parachute::instruction::ExpireCover {}.data(),
-            parachute::accounts::ExpireCover { cranker: cranker.pubkey(), config: self.config, cover: cover_pda(id) }
+            safliq::id(),
+            &safliq::instruction::ExpireCover {}.data(),
+            safliq::accounts::ExpireCover { cranker: cranker.pubkey(), config: self.config, cover: cover_pda(id) }
                 .to_account_metas(None),
         );
         self.send(&[ix], cranker)
@@ -465,7 +465,7 @@ fn platform_fee_falls_with_trader_volume() {
 const PYTH_ACCOUNT: Pubkey = anchor_lang::prelude::pubkey!("7UVimffxr9ow1uXYxsr4LHAcV58mLzhmwaeKvJ1pjLiE");
 
 fn pyth_data(price_micro: u64, conf_micro: u64, publish_time: i64, full: bool, feed: [u8; 32]) -> Vec<u8> {
-    let mut d = parachute::pyth::PRICE_UPDATE_V2_DISCRIMINATOR.to_vec();
+    let mut d = safliq::pyth::PRICE_UPDATE_V2_DISCRIMINATOR.to_vec();
     d.extend_from_slice(&[0u8; 32]);
     if full { d.push(1) } else { d.extend_from_slice(&[0, 5]) }
     d.extend_from_slice(&feed);
@@ -490,9 +490,9 @@ impl Env {
     fn settle_pyth(&mut self, id: u64, cranker: &Keypair) -> Result<(), String> {
         let owner = self.cover(id).owner;
         let ix = Instruction::new_with_bytes(
-            parachute::id(),
-            &parachute::instruction::SettleCoverPyth {}.data(),
-            parachute::accounts::SettleCoverPyth {
+            safliq::id(),
+            &safliq::instruction::SettleCoverPyth {}.data(),
+            safliq::accounts::SettleCoverPyth {
                 cranker: cranker.pubkey(),
                 config: self.config,
                 usdc_mint: self.usdc_mint,
@@ -518,8 +518,8 @@ fn settles_from_pyth_account_without_trusting_the_keeper() {
     let id = env.buy(&trader, 182 * PRICE, DIRECTION_BELOW, 1_000 * USDC, 86_400).unwrap();
     let premium = env.cover(id).premium;
     let cranker = env.user(0);
-    let receiver = parachute::pyth::RECEIVER_PROGRAM;
-    let feed = parachute::pyth::SOL_USD_FEED_ID;
+    let receiver = safliq::pyth::RECEIVER_PROGRAM;
+    let feed = safliq::pyth::SOL_USD_FEED_ID;
     let t = T0 + 600;
     env.set_time(t);
 

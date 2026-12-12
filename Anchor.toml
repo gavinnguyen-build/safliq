@@ -5,10 +5,10 @@ resolution = true
 skip-lint = false
 
 [programs.localnet]
-parachute = "8VKFRRQCt5G4fUnEnnuAbzFdyRUehJjokFfQnujbWvoq"
+safliq = "a7RDWmv8KM4GisHxPc24jpjnZKsneNLUoS9HKAj8gFs"
 
 [programs.devnet]
-parachute = "8VKFRRQCt5G4fUnEnnuAbzFdyRUehJjokFfQnujbWvoq"
+safliq = "a7RDWmv8KM4GisHxPc24jpjnZKsneNLUoS9HKAj8gFs"
 
 [provider]
 cluster = "devnet"

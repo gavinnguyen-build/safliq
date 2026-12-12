@@ -1,4 +1,4 @@
-// Command parachute runs the Parachute backend: the oracle pusher and
+// Command safliq runs the Safliq backend: the oracle pusher and
 // settlement keeper, plus a small read API for the web app.
 package main
 
@@ -20,11 +20,11 @@ import (
 	"github.com/gagliardetto/solana-go"
 	"github.com/gagliardetto/solana-go/rpc"
 
-	"parachute/backend/internal/indexer"
-	"parachute/backend/internal/keeper"
-	"parachute/backend/internal/program"
-	"parachute/backend/internal/pyth"
-	"parachute/backend/internal/venues"
+	"safliq/backend/internal/indexer"
+	"safliq/backend/internal/keeper"
+	"safliq/backend/internal/program"
+	"safliq/backend/internal/pyth"
+	"safliq/backend/internal/venues"
 )
 
 func env(key, def string) string {
@@ -171,7 +171,7 @@ func main() {
 		defer cancel()
 		_ = srv.Shutdown(shutdown)
 	}()
-	log.Info("parachute backend listening", "addr", listen, "program", programID, "oracle", signer.PublicKey(), "demo", demo)
+	log.Info("safliq backend listening", "addr", listen, "program", programID, "oracle", signer.PublicKey(), "demo", demo)
 	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		log.Error("server", "err", err)
 		os.Exit(1)

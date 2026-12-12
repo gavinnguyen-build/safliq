@@ -1,4 +1,4 @@
-//! Parachute: liquidation cover for perp traders.
+//! Safliq: liquidation cover for perp traders.
 //!
 //! A trader buys "cover" that pays `coverage` USDC if the SOL price touches
 //! `strike` before `expires_at`. An LP vault takes the other side of every
@@ -16,7 +16,7 @@ use anchor_spl::token::{self, Burn, Mint, MintTo, Token, TokenAccount, Transfer}
 pub mod pricing;
 pub mod pyth;
 
-declare_id!("8VKFRRQCt5G4fUnEnnuAbzFdyRUehJjokFfQnujbWvoq");
+declare_id!("a7RDWmv8KM4GisHxPc24jpjnZKsneNLUoS9HKAj8gFs");
 
 pub const USDC_DECIMALS: u8 = 6;
 /// A price older than this cannot be used to buy or settle cover.
@@ -34,7 +34,7 @@ pub const STATUS_PAID: u8 = 1;
 pub const STATUS_EXPIRED: u8 = 2;
 
 #[program]
-pub mod parachute {
+pub mod safliq {
     use super::*;
 
     pub fn initialize(
@@ -84,7 +84,7 @@ pub mod parachute {
 
     /// Called by the off-chain oracle pusher with the latest SOL/USD price.
     pub fn update_price(ctx: Context<UpdatePrice>, price: u64) -> Result<()> {
-        require!(price > 0, ParachuteError::InvalidPrice);
+        require!(price > 0, SafliqError::InvalidPrice);
         let config = &mut ctx.accounts.config;
         config.price = price;
         config.price_updated_at = Clock::get()?.unix_timestamp;
@@ -94,7 +94,7 @@ pub mod parachute {
 
     /// Mints test USDC so anyone can try the app on devnet.
     pub fn faucet(ctx: Context<Faucet>, amount: u64) -> Result<()> {
-        require!(amount > 0 && amount <= FAUCET_MAX, ParachuteError::InvalidAmount);
+        require!(amount > 0 && amount <= FAUCET_MAX, SafliqError::InvalidAmount);
         let seeds: &[&[u8]] = &[b"config", &[ctx.accounts.config.bump]];
         token::mint_to(
             CpiContext::new_with_signer(
@@ -112,7 +112,7 @@ pub mod parachute {
 
     /// LP deposits USDC into the vault and receives vault shares.
     pub fn deposit(ctx: Context<Deposit>, amount: u64) -> Result<()> {
-        require!(amount > 0, ParachuteError::InvalidAmount);
+        require!(amount > 0, SafliqError::InvalidAmount);
         let nav = net_assets(&ctx.accounts.config, ctx.accounts.vault.amount);
         let supply = ctx.accounts.share_mint.supply;
         let shares = if supply == 0 || nav == 0 {
@@ -120,7 +120,7 @@ pub mod parachute {
         } else {
             mul_div(amount, supply, nav)?
         };
-        require!(shares > 0, ParachuteError::InvalidAmount);
+        require!(shares > 0, SafliqError::InvalidAmount);
 
         token::transfer(
             CpiContext::new(
@@ -152,15 +152,15 @@ pub mod parachute {
 
     /// LP burns shares for USDC. Funds locked for active covers cannot leave.
     pub fn withdraw(ctx: Context<Withdraw>, shares: u64) -> Result<()> {
-        require!(shares > 0, ParachuteError::InvalidAmount);
+        require!(shares > 0, SafliqError::InvalidAmount);
         let config = &ctx.accounts.config;
         let nav = net_assets(config, ctx.accounts.vault.amount);
         let supply = ctx.accounts.share_mint.supply;
-        require!(supply > 0, ParachuteError::InvalidAmount);
+        require!(supply > 0, SafliqError::InvalidAmount);
         let amount = mul_div(shares, nav, supply)?;
         require!(
-            nav.checked_sub(amount).ok_or(ParachuteError::MathOverflow)? >= config.total_locked,
-            ParachuteError::FundsLocked
+            nav.checked_sub(amount).ok_or(SafliqError::MathOverflow)? >= config.total_locked,
+            SafliqError::FundsLocked
         );
 
         token::burn(
@@ -206,27 +206,27 @@ pub mod parachute {
         let nav = net_assets(&ctx.accounts.config, ctx.accounts.vault.amount);
         let config = &mut ctx.accounts.config;
         require_fresh_price(config, now)?;
-        require!(coverage >= MIN_COVERAGE, ParachuteError::InvalidAmount);
+        require!(coverage >= MIN_COVERAGE, SafliqError::InvalidAmount);
         require!(
             (MIN_DURATION_SECS..=MAX_DURATION_SECS).contains(&duration_secs),
-            ParachuteError::InvalidDuration
+            SafliqError::InvalidDuration
         );
         let spot = config.price;
         match direction {
-            DIRECTION_BELOW => require!(strike < spot && strike >= spot / 2, ParachuteError::InvalidStrike),
-            DIRECTION_ABOVE => require!(strike > spot && strike <= spot.saturating_mul(2), ParachuteError::InvalidStrike),
-            _ => return err!(ParachuteError::InvalidDirection),
+            DIRECTION_BELOW => require!(strike < spot && strike >= spot / 2, SafliqError::InvalidStrike),
+            DIRECTION_ABOVE => require!(strike > spot && strike <= spot.saturating_mul(2), SafliqError::InvalidStrike),
+            _ => return err!(SafliqError::InvalidDirection),
         }
 
-        let new_locked = config.total_locked.checked_add(coverage).ok_or(ParachuteError::MathOverflow)?;
+        let new_locked = config.total_locked.checked_add(coverage).ok_or(SafliqError::MathOverflow)?;
         let capacity = mul_div(nav, config.max_util_bps as u64, 10_000)?;
-        require!(new_locked <= capacity, ParachuteError::VaultCapacity);
+        require!(new_locked <= capacity, SafliqError::VaultCapacity);
 
         let util_bps = if nav == 0 { 10_000 } else { mul_div(config.total_locked, 10_000, nav)? };
         let price_ppm = pricing::yes_price_ppm(spot, strike, duration_secs, config.sigma_bps, util_bps);
         let premium = mul_div(coverage, price_ppm, 1_000_000)?;
-        require!(premium > 0, ParachuteError::InvalidAmount);
-        require!(premium <= max_premium, ParachuteError::SlippageExceeded);
+        require!(premium > 0, SafliqError::InvalidAmount);
+        require!(premium <= max_premium, SafliqError::SlippageExceeded);
         // Platform fee is carved out of the premium the vault earns. Its rate
         // depends on this wallet's lifetime cover volume before this purchase.
         let stats = &mut ctx.accounts.trader_stats;
@@ -236,7 +236,7 @@ pub mod parachute {
         }
         let fee_bps = fee_bps_for_volume(config.fee_bps, stats.total_coverage);
         let fee = mul_div(premium, fee_bps as u64, 10_000)?;
-        stats.total_coverage = stats.total_coverage.checked_add(coverage).ok_or(ParachuteError::MathOverflow)?;
+        stats.total_coverage = stats.total_coverage.checked_add(coverage).ok_or(SafliqError::MathOverflow)?;
         stats.covers_bought = stats.covers_bought.saturating_add(1);
 
         token::transfer(
@@ -252,9 +252,9 @@ pub mod parachute {
         )?;
 
         let id = config.cover_count;
-        config.cover_count = id.checked_add(1).ok_or(ParachuteError::MathOverflow)?;
+        config.cover_count = id.checked_add(1).ok_or(SafliqError::MathOverflow)?;
         config.total_locked = new_locked;
-        config.platform_fees = config.platform_fees.checked_add(fee).ok_or(ParachuteError::MathOverflow)?;
+        config.platform_fees = config.platform_fees.checked_add(fee).ok_or(SafliqError::MathOverflow)?;
 
         let cover = &mut ctx.accounts.cover;
         cover.id = id;
@@ -289,15 +289,15 @@ pub mod parachute {
         let now = Clock::get()?.unix_timestamp;
         let config = &mut ctx.accounts.config;
         let cover = &mut ctx.accounts.cover;
-        require!(cover.status == STATUS_ACTIVE, ParachuteError::CoverNotActive);
-        require!(now <= cover.expires_at, ParachuteError::CoverExpired);
+        require!(cover.status == STATUS_ACTIVE, SafliqError::CoverNotActive);
+        require!(now <= cover.expires_at, SafliqError::CoverExpired);
         require_fresh_price(config, now)?;
-        require!(config.price_updated_at >= cover.created_at, ParachuteError::StalePrice);
+        require!(config.price_updated_at >= cover.created_at, SafliqError::StalePrice);
         let touched = match cover.direction {
             DIRECTION_BELOW => config.price <= cover.strike,
             _ => config.price >= cover.strike,
         };
-        require!(touched, ParachuteError::StrikeNotTouched);
+        require!(touched, SafliqError::StrikeNotTouched);
 
         let seeds: &[&[u8]] = &[b"config", &[config.bump]];
         token::transfer(
@@ -312,7 +312,7 @@ pub mod parachute {
             ),
             cover.coverage,
         )?;
-        config.total_locked = config.total_locked.checked_sub(cover.coverage).ok_or(ParachuteError::MathOverflow)?;
+        config.total_locked = config.total_locked.checked_sub(cover.coverage).ok_or(SafliqError::MathOverflow)?;
         cover.status = STATUS_PAID;
         emit!(CoverSettled { id: cover.id, owner: cover.owner, payout: cover.coverage, price: config.price });
         Ok(())
@@ -325,25 +325,25 @@ pub mod parachute {
     pub fn settle_cover_pyth(ctx: Context<SettleCoverPyth>) -> Result<()> {
         let now = Clock::get()?.unix_timestamp;
         let info = &ctx.accounts.price_update;
-        require_keys_eq!(*info.owner, pyth::RECEIVER_PROGRAM, ParachuteError::InvalidPythAccount);
-        let p = pyth::parse_price_update(&info.try_borrow_data()?).map_err(|_| error!(ParachuteError::InvalidPythAccount))?;
+        require_keys_eq!(*info.owner, pyth::RECEIVER_PROGRAM, SafliqError::InvalidPythAccount);
+        let p = pyth::parse_price_update(&info.try_borrow_data()?).map_err(|_| error!(SafliqError::InvalidPythAccount))?;
 
         let config = &mut ctx.accounts.config;
         let cover = &mut ctx.accounts.cover;
-        require!(cover.status == STATUS_ACTIVE, ParachuteError::CoverNotActive);
-        require!(now <= cover.expires_at, ParachuteError::CoverExpired);
-        require!(now - p.publish_time <= MAX_PRICE_AGE_SECS, ParachuteError::StalePrice);
+        require!(cover.status == STATUS_ACTIVE, SafliqError::CoverNotActive);
+        require!(now <= cover.expires_at, SafliqError::CoverExpired);
+        require!(now - p.publish_time <= MAX_PRICE_AGE_SECS, SafliqError::StalePrice);
         require!(
             p.publish_time >= cover.created_at && p.publish_time <= cover.expires_at,
-            ParachuteError::StalePrice
+            SafliqError::StalePrice
         );
         // Reject prices Pyth itself is unsure about (confidence wider than 2%).
-        require!(p.conf.saturating_mul(50) <= p.price, ParachuteError::PriceUncertain);
+        require!(p.conf.saturating_mul(50) <= p.price, SafliqError::PriceUncertain);
         let touched = match cover.direction {
             DIRECTION_BELOW => p.price <= cover.strike,
             _ => p.price >= cover.strike,
         };
-        require!(touched, ParachuteError::StrikeNotTouched);
+        require!(touched, SafliqError::StrikeNotTouched);
 
         let seeds: &[&[u8]] = &[b"config", &[config.bump]];
         token::transfer(
@@ -358,7 +358,7 @@ pub mod parachute {
             ),
             cover.coverage,
         )?;
-        config.total_locked = config.total_locked.checked_sub(cover.coverage).ok_or(ParachuteError::MathOverflow)?;
+        config.total_locked = config.total_locked.checked_sub(cover.coverage).ok_or(SafliqError::MathOverflow)?;
         cover.status = STATUS_PAID;
         emit!(CoverSettled { id: cover.id, owner: cover.owner, payout: cover.coverage, price: p.price });
         Ok(())
@@ -370,9 +370,9 @@ pub mod parachute {
         let now = Clock::get()?.unix_timestamp;
         let config = &mut ctx.accounts.config;
         let cover = &mut ctx.accounts.cover;
-        require!(cover.status == STATUS_ACTIVE, ParachuteError::CoverNotActive);
-        require!(now > cover.expires_at, ParachuteError::CoverNotExpired);
-        config.total_locked = config.total_locked.checked_sub(cover.coverage).ok_or(ParachuteError::MathOverflow)?;
+        require!(cover.status == STATUS_ACTIVE, SafliqError::CoverNotActive);
+        require!(now > cover.expires_at, SafliqError::CoverNotExpired);
+        config.total_locked = config.total_locked.checked_sub(cover.coverage).ok_or(SafliqError::MathOverflow)?;
         cover.status = STATUS_EXPIRED;
         emit!(CoverExpired { id: cover.id, owner: cover.owner });
         Ok(())
@@ -382,7 +382,7 @@ pub mod parachute {
     pub fn claim_fees(ctx: Context<ClaimFees>) -> Result<()> {
         let config = &mut ctx.accounts.config;
         let amount = config.platform_fees;
-        require!(amount > 0, ParachuteError::InvalidAmount);
+        require!(amount > 0, SafliqError::InvalidAmount);
         let seeds: &[&[u8]] = &[b"config", &[config.bump]];
         token::transfer(
             CpiContext::new_with_signer(
@@ -418,15 +418,15 @@ pub fn fee_bps_for_volume(max_fee_bps: u16, lifetime_coverage: u64) -> u16 {
 }
 
 fn validate_params(fee_bps: u16, sigma_bps: u16, max_util_bps: u16) -> Result<()> {
-    require!(fee_bps <= 5_000, ParachuteError::InvalidParams);
-    require!(sigma_bps > 0 && sigma_bps <= 5_000, ParachuteError::InvalidParams);
-    require!(max_util_bps > 0 && max_util_bps <= 10_000, ParachuteError::InvalidParams);
+    require!(fee_bps <= 5_000, SafliqError::InvalidParams);
+    require!(sigma_bps > 0 && sigma_bps <= 5_000, SafliqError::InvalidParams);
+    require!(max_util_bps > 0 && max_util_bps <= 10_000, SafliqError::InvalidParams);
     Ok(())
 }
 
 fn require_fresh_price(config: &Config, now: i64) -> Result<()> {
-    require!(config.price > 0, ParachuteError::StalePrice);
-    require!(now - config.price_updated_at <= MAX_PRICE_AGE_SECS, ParachuteError::StalePrice);
+    require!(config.price > 0, SafliqError::StalePrice);
+    require!(now - config.price_updated_at <= MAX_PRICE_AGE_SECS, SafliqError::StalePrice);
     Ok(())
 }
 
@@ -437,9 +437,9 @@ fn net_assets(config: &Config, vault_balance: u64) -> u64 {
 }
 
 fn mul_div(a: u64, b: u64, c: u64) -> Result<u64> {
-    require!(c > 0, ParachuteError::MathOverflow);
+    require!(c > 0, SafliqError::MathOverflow);
     let v = (a as u128) * (b as u128) / (c as u128);
-    u64::try_from(v).map_err(|_| error!(ParachuteError::MathOverflow))
+    u64::try_from(v).map_err(|_| error!(SafliqError::MathOverflow))
 }
 
 // ---------------------------------------------------------------- accounts
@@ -523,7 +523,7 @@ pub struct Initialize<'info> {
 #[derive(Accounts)]
 pub struct AdminOnly<'info> {
     pub admin: Signer<'info>,
-    #[account(mut, seeds = [b"config"], bump = config.bump, has_one = admin @ ParachuteError::Unauthorized)]
+    #[account(mut, seeds = [b"config"], bump = config.bump, has_one = admin @ SafliqError::Unauthorized)]
     pub config: Account<'info, Config>,
 }
 
@@ -532,7 +532,7 @@ pub struct UpdatePrice<'info> {
     pub oracle_authority: Signer<'info>,
     #[account(
         mut, seeds = [b"config"], bump = config.bump,
-        has_one = oracle_authority @ ParachuteError::Unauthorized,
+        has_one = oracle_authority @ SafliqError::Unauthorized,
     )]
     pub config: Account<'info, Config>,
 }
@@ -677,7 +677,7 @@ pub struct ClaimFees<'info> {
     pub admin: Signer<'info>,
     #[account(
         mut, seeds = [b"config"], bump = config.bump,
-        has_one = admin @ ParachuteError::Unauthorized, has_one = vault, has_one = usdc_mint,
+        has_one = admin @ SafliqError::Unauthorized, has_one = vault, has_one = usdc_mint,
     )]
     pub config: Account<'info, Config>,
     pub usdc_mint: Account<'info, Mint>,
@@ -734,7 +734,7 @@ pub struct CoverExpired {
 // ------------------------------------------------------------------ errors
 
 #[error_code]
-pub enum ParachuteError {
+pub enum SafliqError {
     #[msg("Signer is not allowed to do this")]
     Unauthorized,
     #[msg("Invalid parameters")]

@@ -12,7 +12,7 @@ import (
 // same discriminator, same number and order of accounts, same writable and
 // signer flags.
 func TestBuildersMatchIDL(t *testing.T) {
-	raw, err := os.ReadFile("../../../target/idl/parachute.json")
+	raw, err := os.ReadFile("../../../target/idl/safliq.json")
 	if err != nil {
 		t.Skip("IDL not built; run anchor build")
 	}

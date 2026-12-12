@@ -17,8 +17,8 @@ import (
 
 	"log/slog"
 
-	"parachute/backend/internal/keeper"
-	"parachute/backend/internal/program"
+	"safliq/backend/internal/keeper"
+	"safliq/backend/internal/program"
 )
 
 func usage() {

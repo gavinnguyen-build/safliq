@@ -4,7 +4,7 @@
     {
       "name": "backend-localnet",
       "runtimeExecutable": "sh",
-      "runtimeArgs": ["-c", "cd backend && PROGRAM_ID=8VKFRRQCt5G4fUnEnnuAbzFdyRUehJjokFfQnujbWvoq RPC_URL=http://127.0.0.1:8899 ORACLE_KEYPAIR=../.keys/deployer.json LISTEN=127.0.0.1:8080 exec ./bin/parachute"],
+      "runtimeArgs": ["-c", "cd backend && PROGRAM_ID=a7RDWmv8KM4GisHxPc24jpjnZKsneNLUoS9HKAj8gFs RPC_URL=http://127.0.0.1:8899 ORACLE_KEYPAIR=../.keys/deployer.json LISTEN=127.0.0.1:8080 exec ./bin/parachute"],
       "port": 8080
     },
     {
@@ -16,7 +16,7 @@
     {
       "name": "backend-devnet",
       "runtimeExecutable": "sh",
-      "runtimeArgs": ["-c", "cd backend && . ../.keys/helius.env 2>/dev/null; . ../.keys/demo.env 2>/dev/null; RPC=${HELIUS_DEVNET_RPC:-https://api.devnet.solana.com}; PROGRAM_ID=8VKFRRQCt5G4fUnEnnuAbzFdyRUehJjokFfQnujbWvoq RPC_URL=$RPC PYTH_RPC_URL=$RPC DEMO_TOKEN=$DEMO_TOKEN ORACLE_KEYPAIR=../.keys/deployer.json LISTEN=127.0.0.1:8080 exec ./bin/parachute"],
+      "runtimeArgs": ["-c", "cd backend && . ../.keys/helius.env 2>/dev/null; . ../.keys/demo.env 2>/dev/null; RPC=${HELIUS_DEVNET_RPC:-https://api.devnet.solana.com}; PROGRAM_ID=a7RDWmv8KM4GisHxPc24jpjnZKsneNLUoS9HKAj8gFs RPC_URL=$RPC PYTH_RPC_URL=$RPC DEMO_TOKEN=$DEMO_TOKEN ORACLE_KEYPAIR=../.keys/deployer.json LISTEN=127.0.0.1:8080 exec ./bin/parachute"],
       "port": 8080
     },
     {

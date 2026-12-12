@@ -1,13 +1,13 @@
 [package]
-name = "parachute"
+name = "safliq"
 version = "0.1.0"
-description = "Liquidation cover for perp traders on Solana"
+description = "Protected LP: capped-loss liquidity on Meteora DLMM"
 edition.workspace = true
 rust-version.workspace = true
 
 [lib]
 crate-type = ["cdylib", "lib"]
-name = "parachute"
+name = "safliq"
 
 [features]
 default = []

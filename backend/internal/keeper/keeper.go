@@ -20,8 +20,8 @@ import (
 	"github.com/gagliardetto/solana-go"
 	"github.com/gagliardetto/solana-go/rpc"
 
-	"parachute/backend/internal/program"
-	"parachute/backend/internal/pyth"
+	"safliq/backend/internal/program"
+	"safliq/backend/internal/pyth"
 )
 
 type Point struct {
