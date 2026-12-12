@@ -1,0 +1,44 @@
+DIAGNOSTIC RUN: dead-pool rule uses 0 active bars of 15 (SPEC 5.4: 3).
+DIAGNOSTIC RUN: is_honeypot == "unknown" is NOT treated as a block. This departs from SPEC 6.1.
+pools: 30 (trending 23, new_pools 1, megafilter newest 6)
+cohort: 918 pools scanned, screening with hourly candles
+cohort: screened 200/918, kept 14 pools, 551 windows
+cohort: screened 700/918, kept 110 pools, 18107 windows
+cohort: screened 800/918, kept 149 pools, 22055 windows
+cohort: kept 202 of 918 pools, 24766 windows
+cohort: 918 pools scanned, 202 kept, 0 with dead windows, 24766 windows
+
+              pool       token  age h  TVL $k  vol24 $k  fee %  headline APR  fee APR  in range  n own  n cohort  prem/day X20    X30    X40  net APR X20       X30       X40                                                               status
+       ETCHY / SOL       ETCHY    530     174       525   0.00                                                                                                                                                           Blocked: freeze_authority
+        SLC / USDC         SLC   1135     845       147   0.00                                                                                                                                                           Blocked: freeze_authority
+         BP / USDC          BP   6346    1864        67   0.00                                                                                                                                                           Blocked: freeze_authority
+       STRK / USDC        STRK   7950     165         7   0.00                                                                                                                                                           Blocked: freeze_authority
+     ANTFUN / USDT      ANTFUN   3738    7997       152   0.00                                                                                                                                                           Blocked: freeze_authority
+      FIGHT / USDC       FIGHT   7791     131       274   0.00                                                                                                                                                           Blocked: freeze_authority
+        MASK / SOL        MASK   1871      73        30   0.00                                                                                                                                              Blocked: freeze_authority,transfer_fee
+      xHYPE / USDC       xHYPE   2810      31       119   0.00                                                                                                                                                           Blocked: freeze_authority
+        SPCX / SOL        SPCX   4392     376       295   0.00                                                                                                                                             Blocked: freeze_authority,transfer_hook
+      OPENAI / SOL      OPENAI  10866      10       250   0.00                                                                                                                                Blocked: freeze_authority,transfer_fee,transfer_hook
+     OPENAI / USDC      OPENAI  10804      89       244   0.00                                                                                                                                Blocked: freeze_authority,transfer_fee,transfer_hook
+      OPENAI / SOL      OPENAI     18      39       327   0.00                                                                                                                                Blocked: freeze_authority,transfer_fee,transfer_hook
+       xSOL / USDC        xSOL  10969      34       276   0.75                                                                                                                                              Cover unavailable: TVL $33597 < $50000
+       Punch / SOL       Punch   7110      47       717   0.20                                                                                                                                              Cover unavailable: TVL $47073 < $50000
+       ANSEM / SOL       ANSEM   4024     107        90   0.20                                                                                                                                      Cover unavailable: 24h volume $90037 < $100000
+    FRONTIER / SOL    FRONTIER   1300      16      1260   0.25                                                                                                                                              Cover unavailable: TVL $15338 < $50000
+     USELESS / SOL     USELESS   5423     223        88   0.20                                                                                                                                      Cover unavailable: 24h volume $86214 < $100000
+        BEAT / SOL        BEAT      7       3       102   0.20                                                                                                                                               Cover unavailable: TVL $3645 < $50000
+      FAUCAT / SOL      FAUCAT      7       2       121   2.00                                                                                                                                               Cover unavailable: TVL $1687 < $50000
+          TA / SOL          TA     25       2       169   2.00                                                                                                                                               Cover unavailable: TVL $1650 < $50000
+      TRUMP / USDC       TRUMP  16648    3122       471   0.10          5.5%     5.5%     99.5%   1224      8684          1.4%   1.2%   0.9%      -581.0%   -486.0%   -398.1%                                      Eligible, not worth LPing [age]
+       STONK / SOL       STONK   2940     430       848   0.20        144.2%   149.5%     94.2%   1205      3099          0.2%   0.1%   0.1%       -61.7%    -50.8%    -39.8%                                  Eligible, not worth LPing [age+tvl]
+         MET / SOL         MET  10007     393       148   0.20         27.0%    32.8%    100.0%   1217      3099          1.5%   1.2%   0.9%      -694.4%   -588.9%   -500.4%                                  Eligible, not worth LPing [age+tvl]
+        HYPE / SOL        HYPE   5423     453      1995   0.04         63.8%    43.1%    100.0%   1225      3099          0.8%   0.6%   0.5%      -295.5%   -233.8%   -189.2%                                  Eligible, not worth LPing [age+tvl]
+       Punch / SOL       Punch   7235     115       461   1.00       1401.6%   428.8%     35.3%     58      3099          0.3%   0.1%   0.1%      -247.0%   -192.3%   -181.3%                                  Eligible, not worth LPing [age+tvl]
+         ZEC / SOL         ZEC   5423     211       294   0.10         50.3%    15.6%     98.8%   1195      3099          0.8%   0.6%   0.5%      -451.0%   -389.1%   -344.5%                                  Eligible, not worth LPing [age+tvl]
+        BEAT / SOL        BEAT     17      65       719   1.00       3984.7%  3784.0%     55.7%      0      4045         22.9%  17.1%  11.9%     -5238.0%  -3115.1%  -1236.0%                                  Eligible, not worth LPing [age+tvl]
+        BEAT / SOL        BEAT     18     118       785   3.00       7273.7%  4226.3%     57.4%      0      4001         22.8%  17.1%  12.0%     -5373.3%  -3283.1%  -1407.7%                                  Eligible, not worth LPing [age+tvl]
+        LOOK / SOL        LOOK  11161      32        23   0.00                                                                                                                 Error: fee rate: meteora /pools/HSemLnpwZ3fk9iNNMPUCXs6NSQoi7y3N941
+  CONCENTRIC / SOL  CONCENTRIC      0       3         0   5.00                                                                                                                                        Error: twap: no 15-minute TWAP at 1797116400
+
+G0 (term 24h, K2 = 0.2*P0, $1000): 0 of 8 eligible pools have net APR > 0 at some X = 0%. Rule: >= 20%. FAIL
+wrote data/gate-diag-dead0.json

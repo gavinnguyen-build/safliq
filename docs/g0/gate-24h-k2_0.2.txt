@@ -1,0 +1,37 @@
+pools: 30 (trending 23, new_pools 0, megafilter newest 7)
+cohort: 920 pools scanned, 203 kept, 93 with dead windows, 24751 windows
+
+            pool     token  age h  TVL $k  vol24 $k  fee %  headline APR  fee APR  in range  n own  n cohort  prem/day X20  X30  X40  net APR X20  X30  X40                                                         status
+     xSOL / USDC      xSOL  10969      34       276   0.00                                                                                                                                               Blocked: honeypot
+    TRUMP / USDC     TRUMP  16648    3112       469   0.00                                                                                                                                               Blocked: honeypot
+     Punch / SOL     Punch   7110      47       732   0.00                                                                                                                                               Blocked: honeypot
+     ANSEM / SOL     ANSEM   4024     106        90   0.00                                                                                                                                               Blocked: honeypot
+  FRONTIER / SOL  FRONTIER   1300      16      1264   0.00                                                                                                                                               Blocked: honeypot
+     STONK / SOL     STONK   2940     430       853   0.00                                                                                                                                               Blocked: honeypot
+     ETCHY / SOL     ETCHY    530     174       534   0.00                                                                                                                              Blocked: freeze_authority,honeypot
+       MET / SOL       MET  10006     393       148   0.00                                                                                                                                               Blocked: honeypot
+      SLC / USDC       SLC   1135     844       147   0.00                                                                                                                              Blocked: freeze_authority,honeypot
+      LOOK / SOL      LOOK  11161      32        23   0.00                                                                                                                                               Blocked: honeypot
+   USELESS / SOL   USELESS   5423     223        89   0.00                                                                                                                                               Blocked: honeypot
+       BP / USDC        BP   6346    1863        66   0.00                                                                                                                              Blocked: freeze_authority,honeypot
+     STRK / USDC      STRK   7949     165         7   0.00                                                                                                                              Blocked: freeze_authority,honeypot
+   ANTFUN / USDT    ANTFUN   3738    7989       152   0.00                                                                                                                              Blocked: freeze_authority,honeypot
+    FIGHT / USDC     FIGHT   7791     131       274   0.00                                                                                                                              Blocked: freeze_authority,honeypot
+      HYPE / SOL      HYPE   5423     452      1986   0.00                                                                                                                                               Blocked: honeypot
+     Punch / SOL     Punch   7235     116       469   0.00                                                                                                                                               Blocked: honeypot
+      MASK / SOL      MASK   1871      73        30   0.00                                                                                                                 Blocked: freeze_authority,honeypot,transfer_fee
+    xHYPE / USDC     xHYPE   2810      31       119   0.00                                                                                                                              Blocked: freeze_authority,honeypot
+    OPENAI / SOL    OPENAI  10866      10       250   0.00                                                                                                   Blocked: freeze_authority,honeypot,transfer_fee,transfer_hook
+      SPCX / SOL      SPCX   4392     377       295   0.00                                                                                                                Blocked: freeze_authority,honeypot,transfer_hook
+       ZEC / SOL       ZEC   5423     211       298   0.00                                                                                                                                               Blocked: honeypot
+   OPENAI / USDC    OPENAI  10804      89       245   0.00                                                                                                   Blocked: freeze_authority,honeypot,transfer_fee,transfer_hook
+    FAUCAT / SOL    FAUCAT      7       2       121   0.00                                                                                                                                               Blocked: honeypot
+      BEAT / SOL      BEAT     17      69       718   0.00                                                                                                                                               Blocked: honeypot
+      BEAT / SOL      BEAT     17     125       785   0.00                                                                                                                                               Blocked: honeypot
+    OPENAI / SOL    OPENAI     18      46       326   0.00                                                                                                   Blocked: freeze_authority,honeypot,transfer_fee,transfer_hook
+        TA / SOL        TA     25       2       169   0.00                                                                                                                                               Blocked: honeypot
+   CALYPSO / SOL   CALYPSO     26      28       439   0.00                                                                                                                                               Blocked: honeypot
+   CALYPSO / SOL   CALYPSO     27      71       617   0.00                                                                                                                                               Blocked: honeypot
+
+G0 (term 24h, K2 = 0.2*P0, $1000): 0 of 0 eligible pools have net APR > 0 at some X = 0%. Rule: >= 20%. FAIL
+wrote data/gate.json

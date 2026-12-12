@@ -33,6 +33,7 @@ func main() {
 	amount := flag.Float64("amount", 1000, "LP amount in USD")
 	out := flag.String("out", "data/gate.json", "JSON output")
 	diagHP := flag.Bool("diag-honeypot-unknown", false, "DIAGNOSTIC ONLY: do not block is_honeypot == \"unknown\" (SPEC 6.1 blocks it)")
+	deadMin := flag.Int("dead-min", 3, "dead-pool rule: minimum active bars of the last 15 (SPEC 5.4: 3; 0 = rule off, DIAGNOSTIC)")
 	cohortFile := flag.String("cohort", "", "cohort cache file (default data/cohort_<term>h.json)")
 	flag.Parse()
 
@@ -44,6 +45,10 @@ func main() {
 	defer cg.Close()
 	params := pricing.Defaults()
 	params.K2Frac = *k2
+	params.DeadMinActive = *deadMin
+	if *deadMin != 3 {
+		fmt.Printf("DIAGNOSTIC RUN: dead-pool rule uses %d active bars of 15 (SPEC 5.4: 3).\n", *deadMin)
+	}
 	d := &market.Deps{CG: cg, Mints: mintcheck.New(os.Getenv("MAINNET_RPC_URL")), Fees: meteora.New(), Params: params, DiagAllowHoneypotUnknown: *diagHP}
 	if *diagHP {
 		fmt.Println("DIAGNOSTIC RUN: is_honeypot == \"unknown\" is NOT treated as a block. This departs from SPEC 6.1.")
@@ -101,7 +106,7 @@ func main() {
 
 	cf := *cohortFile
 	if cf == "" {
-		cf = filepath.Join("data", fmt.Sprintf("cohort_%gh.json", *term))
+		cf = filepath.Join("data", fmt.Sprintf("cohort_%gh_dead%d.json", *term, *deadMin))
 	}
 	co := market.DefaultCohortOptions()
 	co.Log = func(f string, a ...any) { fmt.Printf(f+"\n", a...) }
