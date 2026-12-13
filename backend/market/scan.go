@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -267,4 +268,33 @@ func netAPR(e *Entry) float64 {
 		return e.Best.NetAPR
 	}
 	return -1e18
+}
+
+// MaxQuoteAge is the oldest pool data a Plan quote may use (SPEC 6.7, 7).
+const MaxQuoteAge = 60 * time.Second
+
+// QuoteFresh fetches one pool on request and prices it, for the Plan screen.
+// Pool data comes through the 60 s cache, and the quote is refused if any
+// market number it uses is older than MaxQuoteAge. Hard blocks and
+// eligibility are re-checked exactly as in a scan.
+func (d *Deps) QuoteFresh(ctx context.Context, addr string, sample *Sample, o ScanOptions) (*Entry, error) {
+	v, err := d.Load(ctx, addr)
+	if err != nil {
+		return nil, err
+	}
+	if v.NotDLMM {
+		return nil, fmt.Errorf("pool %s is not a Meteora DLMM pool", addr)
+	}
+	now := d.now()
+	for k, n := range v.Numbers {
+		if !strings.HasPrefix(n.Source, "/onchain/") {
+			continue // pool parameters from the lb_pair account, not market data
+		}
+		if age := now.Sub(n.AsOf); age > MaxQuoteAge {
+			return nil, fmt.Errorf("%s is %s old (limit %s); refusing to quote", k, age.Round(time.Second), MaxQuoteAge)
+		}
+	}
+	e := &Entry{View: v, Quotes: map[string]*pricing.Quote{}}
+	d.classify(e, sample, o)
+	return e, nil
 }

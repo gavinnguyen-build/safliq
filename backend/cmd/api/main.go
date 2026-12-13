@@ -51,7 +51,7 @@ func main() {
 		log.Error("sample", "err", err)
 		os.Exit(1)
 	}
-	s := &api.Server{Deps: d, Sample: sample, Options: market.DefaultScanOptions(), Refresh: 60 * time.Second,
+	s := &api.Server{Deps: d, Sample: sample, Options: market.DefaultScanOptions(), Refresh: 5 * time.Minute, Usage: api.LoadUsage(filepath.Join("data", "coingecko_usage.json")),
 		CalibrationPath: env("CALIBRATION_FILE", filepath.Join("data", "calibration.json")), Log: log}
 	go s.Run(ctx)
 

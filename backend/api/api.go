@@ -29,13 +29,27 @@ type Server struct {
 	Deps            *market.Deps
 	Sample          *market.Sample
 	Options         market.ScanOptions
-	Refresh         time.Duration // 60s (SPEC 7)
+	Refresh         time.Duration // Explore universe: 5 min (SPEC 7)
+	Usage           *Usage
 	CalibrationPath string
 	Log             *slog.Logger
 
 	mu      sync.RWMutex
 	scan    *market.Scan
 	scanErr error
+}
+
+// track records CoinGecko usage and warns when the projected monthly use
+// passes MonthlyWarn.
+func (s *Server) track() {
+	if s.Usage == nil {
+		return
+	}
+	total, _ := s.Deps.CG.Stats()
+	s.Usage.Add(total, time.Now())
+	if p := s.Usage.Project(time.Now()); p.OverWarn {
+		s.Log.Warn("coingecko usage projected over monthly limit", "today", p.Today, "projected_monthly", int64(p.Monthly), "warn_at", MonthlyWarn)
+	}
 }
 
 // Run scans now, then every Refresh until ctx ends.
@@ -54,6 +68,7 @@ func (s *Server) Run(ctx context.Context) {
 		} else {
 			s.Log.Info("scan", "pools", len(sc.Entries), "coingecko_calls", sc.Calls, "cache_hits", sc.CacheHits, "rpc_calls", sc.RPCCalls, "wall", sc.Wall.Round(time.Millisecond))
 		}
+		s.track()
 		select {
 		case <-ctx.Done():
 			return
@@ -63,6 +78,7 @@ func (s *Server) Run(ctx context.Context) {
 }
 
 func (s *Server) Routes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/quote/{addr}", s.quote)
 	mux.HandleFunc("GET /api/pools", s.pools)
 	mux.HandleFunc("GET /api/pools/{addr}", s.pool)
 	mux.HandleFunc("GET /api/calibration", s.calibration)
@@ -78,24 +94,24 @@ type Num struct {
 
 // Card is one Explore card.
 type Card struct {
-	Address    string   `json:"address"`
-	Name       string   `json:"name"`
-	Token      string   `json:"token"`
-	TokenMint  string   `json:"token_mint"`
-	Status     string   `json:"status"`
-	Reasons    []string `json:"reasons,omitempty"`
-	Warnings   []string `json:"warnings,omitempty"` // rug flags (R = 0 when unobservable historically)
-	AgeHours   Num      `json:"age_hours"`
-	TVL        *Num     `json:"tvl_usd,omitempty"`
-	Volume24h  *Num     `json:"volume_24h_usd,omitempty"`
-	FeeRate    *Num     `json:"fee_rate,omitempty"`
-	FeeAPR     *Num     `json:"fee_apr,omitempty"`
-	NetAPR     map[string]*Num `json:"net_apr_after_cover,omitempty"` // by X percent
-	EarnPerDay *Num     `json:"earn_per_day_1000_x30,omitempty"`  // what $1,000 earns per day after cover at X = 30%
-	Heat       float64  `json:"heat"`
-	Hot        bool     `json:"hot"`
-	Sparkline  []float64 `json:"sparkline_24h,omitempty"`
-	SparkSrc   *Num     `json:"sparkline_source,omitempty"`
+	Address    string          `json:"address"`
+	Name       string          `json:"name"`
+	Token      string          `json:"token"`
+	TokenMint  string          `json:"token_mint"`
+	Status     string          `json:"status"`
+	Reasons    []string        `json:"reasons,omitempty"`
+	Warnings   []string        `json:"warnings,omitempty"` // rug flags (R = 0 when unobservable historically)
+	AgeHours   Num             `json:"age_hours"`
+	TVL        *Num            `json:"tvl_usd,omitempty"`
+	Volume24h  *Num            `json:"volume_24h_usd,omitempty"`
+	FeeRate    *Num            `json:"fee_rate,omitempty"`
+	FeeAPR     *Num            `json:"fee_apr,omitempty"`
+	NetAPR     map[string]*Num `json:"net_apr_after_cover,omitempty"`   // by X percent
+	EarnPerDay *Num            `json:"earn_per_day_1000_x30,omitempty"` // what $1,000 earns per day after cover at X = 30%
+	Heat       float64         `json:"heat"`
+	Hot        bool            `json:"hot"`
+	Sparkline  []float64       `json:"sparkline_24h,omitempty"`
+	SparkSrc   *Num            `json:"sparkline_source,omitempty"`
 }
 
 type quoteNote struct {
@@ -283,7 +299,11 @@ func (s *Server) scanInfo(w http.ResponseWriter, r *http.Request) {
 		httpError(w, err, http.StatusServiceUnavailable)
 		return
 	}
-	writeJSON(w, map[string]any{"at": sc.At, "pools": len(sc.Entries), "dropped_not_dlmm": sc.DroppedDLMM, "sources": sc.Sources,
+	var usage any
+	if s.Usage != nil {
+		usage = s.Usage.Project(time.Now())
+	}
+	writeJSON(w, map[string]any{"at": sc.At, "pools": len(sc.Entries), "refresh_s": s.Refresh.Seconds(), "coingecko_usage": usage, "dropped_not_dlmm": sc.DroppedDLMM, "sources": sc.Sources,
 		"coingecko_calls": sc.Calls, "cache_hits": sc.CacheHits, "rpc_calls": sc.RPCCalls, "wall_ms": sc.Wall.Milliseconds(),
 		"sample": map[string]any{"mode": s.Sample.Mode, "range": s.Sample.RangeNote, "pools": len(s.Sample.Pools), "windows": len(s.Sample.Windows), "priced_buckets": s.Sample.PricedBuckets}})
 }
@@ -297,4 +317,22 @@ func httpError(w http.ResponseWriter, err error, code int) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)
 	_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+}
+
+// quote prices one pool fresh for the Plan screen (SPEC 7: never from data
+// older than 60 s). Blocks and eligibility are re-checked.
+func (s *Server) quote(w http.ResponseWriter, r *http.Request) {
+	e, err := s.Deps.QuoteFresh(r.Context(), r.PathValue("addr"), s.Sample, s.Options)
+	defer s.track()
+	if err != nil {
+		httpError(w, err, http.StatusBadGateway)
+		return
+	}
+	numbers := map[string]Num{}
+	for k, n := range e.View.Numbers {
+		numbers[k] = Num{n.Value, n.Source, n.AsOf}
+	}
+	writeJSON(w, map[string]any{"status": e.Status, "reasons": e.Reasons, "quotes": e.Quotes, "best": e.Best,
+		"numbers": numbers, "blocks": e.View.Blocks, "max_data_age_s": market.MaxQuoteAge.Seconds(),
+		"candles": quoteNote{e.View.SeriesProv.Source, e.View.SeriesProv.AsOf}})
 }
