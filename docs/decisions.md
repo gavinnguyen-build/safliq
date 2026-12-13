@@ -47,3 +47,24 @@ Autonomous decisions taken under the CLAUDE.md autonomy rule (user decision 2026
 Choice: "Renew cover" on Positions closes the expired cover's position, swaps the token back to tUSDC (0.15% fee), then opens Plan for the same pool. The user adds again with a fresh quote, a new Spot range and a new V0 (two more signatures).
 
 Reason: the 16-point curve is the static model of a Spot allocation centered on P0 at plan time. Renewing on the old position would need a curve for an off-center range at the new price, and the static model does not price that. A mispriced cover is worse than an extra click. This keeps SPEC 8.8 ("renewal is a new cover at a fresh quote and a new V0") with no new pricing path. It costs the entry fees again; the UI says so.
+
+## 2026-12-13 — Devnet RPC: several endpoints in turn
+
+Choice: `DEVNET_RPC_URL` (backend) and `NEXT_PUBLIC_RPC_URL` (web) take a comma-separated list. Each call starts at the next endpoint in turn and moves on after a rate limit (429, -32029), a 5xx, a transport error or an unreadable body. Request errors, such as a failed simulation, are returned as they are and never resent elsewhere. The web confirms transactions by polling `getSignatureStatuses` instead of a websocket.
+
+Reason: the public devnet RPC returned 429 on the keeper's load and on websockets, which left confirmations hanging after the transaction had landed. Endpoints checked on 2026-12-13 (genesis hash, our program account, `getProgramAccounts`):
+- `api.devnet.solana.com`;
+- `api.devnet.sonic.game`: serves Solana devnet; same genesis hash and slot, and it sees our program;
+- `solana-devnet.api.onfinality.io/public`: backend only; tight limit, and it fails browser CORS.
+
+These are devnet transaction endpoints only. No market number comes from them (invariant 4); mainnet reads keep their own client.
+
+## 2026-12-13 — Staging: lookup table recent slot
+
+Choice: `stage.ts` creates the lookup table with a slot that produced a block, a few back from the finalized tip, and tries older ones if the node answers "not a recent slot".
+
+Reason: on public devnet the RPC that answered `getSlot` was ahead of the node that simulated the transaction.
+
+## 2026-12-13 — Devnet SOL budget for the keeper and BOT
+
+Each Predict round's account rent is paid by the oracle, and each BOT bet's by the bot: about 1.7 SOL a day for 3 tokens (estimate, to be measured). Choice: fund both from the deployer and top them up from the faucet as needed through judging (Dec 22). The program is not changed to close accounts: no program change after the invariant tests passed.

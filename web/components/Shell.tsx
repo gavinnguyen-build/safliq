@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { WalletMultiButton } from "@solana/wallet-adapter-react-ui";
 import { Transaction, type VersionedTransaction } from "@solana/web3.js";
+import { confirmByPolling } from "@/lib/rpc";
 import { v3, type Config } from "@/lib/safliq";
 import { faucetIx, usdcAta } from "@/lib/tx";
 import { Explore } from "./Explore";
@@ -111,7 +112,7 @@ export function Shell() {
         tx.recentBlockhash = (await connection.getLatestBlockhash("confirmed")).blockhash;
       }
       const sig = await wallet.sendTransaction(tx, connection);
-      await connection.confirmTransaction(sig, "confirmed");
+      await confirmByPolling(connection, sig);
       toast({ kind: "ok", title: label, sig });
       setTick((t) => t + 1);
       return sig;

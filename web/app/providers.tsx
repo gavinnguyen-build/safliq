@@ -6,7 +6,8 @@ import { WalletModalProvider } from "@solana/wallet-adapter-react-ui";
 import "@solana/wallet-adapter-react-ui/styles.css";
 import { demoWalletFromEnv } from "@/components/demoWallet";
 
-const RPC_URL = process.env.NEXT_PUBLIC_RPC_URL ?? "https://api.devnet.solana.com";
+import { RPC_URLS, rotatingFetch } from "@/lib/rpc";
+const RPC_URL = RPC_URLS[0];
 
 export function Providers({ children }: { children: ReactNode }) {
   // Phantom, Solflare, Backpack and other Wallet Standard wallets are detected
@@ -20,7 +21,7 @@ export function Providers({ children }: { children: ReactNode }) {
     return demo ? [demo] : [];
   }, []);
   return (
-    <ConnectionProvider endpoint={RPC_URL} config={{ commitment: "confirmed" }}>
+    <ConnectionProvider endpoint={RPC_URL} config={{ commitment: "confirmed", fetch: rotatingFetch }}>
       <WalletProvider wallets={wallets} autoConnect>
         <WalletModalProvider>{children}</WalletModalProvider>
       </WalletProvider>

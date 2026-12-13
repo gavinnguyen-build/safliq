@@ -285,10 +285,27 @@ async function main() {
 
   // 5. Address lookup table for the Add LP transaction.
   if (!d.lookup_table) {
-    const slot = await conn.getSlot("finalized");
-    const [ix, alt] = AddressLookupTableProgram.createLookupTable({ authority: admin.publicKey, payer: admin.publicKey, recentSlot: slot });
-    await sendAndConfirmTransaction(conn, new Transaction().add(ix), [admin]);
-    d.lookup_table = alt.toBase58();
+    // recentSlot must be in the SlotHashes sysvar of the node that runs the
+    // transaction: take a slot that produced a block (skipped slots are not
+    // there), a few back from the tip so a lagging RPC node has it, and try
+    // older ones if it is still refused.
+    const tip = await conn.getSlot("finalized");
+    const blocks = (await conn.getBlocks(tip - 60, tip, "finalized")).reverse();
+    let created: PublicKey | undefined;
+    let lastErr: unknown;
+    for (const slot of blocks.filter((_, i) => i >= 3).slice(0, 6)) {
+      const [ix, alt] = AddressLookupTableProgram.createLookupTable({ authority: admin.publicKey, payer: admin.publicKey, recentSlot: slot });
+      try {
+        await sendAndConfirmTransaction(conn, new Transaction().add(ix), [admin]);
+        created = alt;
+        break;
+      } catch (e) {
+        lastErr = e;
+        if (!String(e).includes("not a recent slot")) throw e;
+      }
+    }
+    if (!created) throw lastErr ?? new Error("no recent slot accepted");
+    d.lookup_table = created.toBase58();
     save(d);
   }
   {

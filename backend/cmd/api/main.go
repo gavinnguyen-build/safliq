@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"safliq/backend/rpcpool"
 	"syscall"
 	"time"
 
@@ -144,7 +145,7 @@ func loadV3(ctx context.Context, d *market.Deps, log *slog.Logger) (*api.V3, err
 		return v, nil
 	}
 	v.Dep = dep
-	v.RPC = rpc.New(env("DEVNET_RPC_URL", rpc.DevNet_RPC))
+	v.RPC = rpcpool.Client(env("DEVNET_RPC_URL", rpc.DevNet_RPC))
 	key := func(name string) (solana.PrivateKey, error) {
 		p := os.Getenv(name)
 		if p == "" {

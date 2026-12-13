@@ -6,6 +6,7 @@ import { PublicKey } from "@solana/web3.js";
 import { fmtPct, fmtPx, fmtUsd, prov, v3, type PlanResp } from "@/lib/safliq";
 import { buildLP, buildSwap, tokenBalance } from "@/lib/tx";
 import { useApp } from "./Shell";
+import { confirmByPolling } from "@/lib/rpc";
 
 // Position value share at a price move m (P/P0 − 1), from the quoter's
 // 16-point curve; above P0 the Spot range is worth at least V0 (SPEC 5.2),
@@ -118,7 +119,7 @@ export function PlanPage({ pool }: { pool: string }) {
         const signed = await wallet.signTransaction(lp.tx);
         const res = await v3.submit(q.quote_id!, Buffer.from(signed.serialize()).toString("base64"));
         sig = res.signature;
-        await connection.confirmTransaction(sig, "confirmed");
+        await confirmByPolling(connection, sig);
         app.toast({ kind: "ok", title: "Position added with cover", sig });
       } else {
         sig = await app.sendTx(lp.tx, "Position added (no cover)");
