@@ -1,0 +1,9 @@
+# Only the backend sources, the validated data files and deployments go into the image.
+**
+!backend/**
+backend/data/**
+!backend/data/calibration_v3.json
+!backend/data/sample_v3.json
+!backend/data/sample_onchain_24h.json
+backend/.env
+!deployments/**
