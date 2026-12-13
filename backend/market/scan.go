@@ -48,6 +48,7 @@ type Entry struct {
 	Best         *pricing.Quote            // highest net APR among Xs
 	Heat         pricing.Heat
 	TrendingRank int
+	Eval         *Eval // v3 evaluation (tier, tenor, Cover paused, live plan at c = 30%)
 }
 
 // Scan is one full pass. Stats say what it cost.

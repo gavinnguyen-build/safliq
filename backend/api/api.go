@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"net/http"
 	"os"
 	"sort"
@@ -33,6 +34,7 @@ type Server struct {
 	Usage           *Usage
 	CalibrationPath string
 	Log             *slog.Logger
+	V3              *V3
 
 	mu      sync.RWMutex
 	scan    *market.Scan
@@ -56,6 +58,19 @@ func (s *Server) track() {
 func (s *Server) Run(ctx context.Context) {
 	for {
 		sc, err := s.Deps.RunScan(ctx, s.Sample, s.Options, func() int64 { return chain.Calls.Load() })
+		if err == nil && s.V3 != nil {
+			rake, _ := s.rakeUSD(ctx)
+			for _, e := range sc.Entries {
+				if e.View != nil && !e.View.NotDLMM {
+					ev := s.Deps.Evaluate(e.View, s.V3.Model, s.V3.Decisions, 0.30, s.Options.AmountUSD, s.Options.HoldDays, rake)
+					e.Eval = &ev
+					e.Status = ev.Status
+					e.Reasons = ev.Reasons
+				}
+			}
+			// Explore order: net APR after cover at c = 30% (SPEC 4.1).
+			sort.SliceStable(sc.Entries, func(i, j int) bool { return netAPR(sc.Entries[i]) > netAPR(sc.Entries[j]) })
+		}
 		s.mu.Lock()
 		if err != nil {
 			s.scanErr = err // keep serving the last good scan, and say so
@@ -75,6 +90,13 @@ func (s *Server) Run(ctx context.Context) {
 		case <-time.After(s.Refresh):
 		}
 	}
+}
+
+func netAPR(e *market.Entry) float64 {
+	if e.Eval == nil || e.Eval.Plan == nil {
+		return math.Inf(-1)
+	}
+	return e.Eval.Plan.NetAPR
 }
 
 func (s *Server) Routes(mux *http.ServeMux) {
@@ -108,6 +130,11 @@ type Card struct {
 	FeeAPR     *Num            `json:"fee_apr,omitempty"`
 	NetAPR     map[string]*Num `json:"net_apr_after_cover,omitempty"`   // by X percent
 	EarnPerDay *Num            `json:"earn_per_day_1000_x30,omitempty"` // what $1,000 earns per day after cover at X = 30%
+	Tier       string          `json:"tier,omitempty"`
+	Tenor      string          `json:"cover_tenor,omitempty"`
+	CapUSD     float64         `json:"coverage_cap_usd,omitempty"`
+	Paused     string          `json:"cover_paused,omitempty"`
+	Devnet     bool            `json:"devnet_enabled"`
 	Heat       float64         `json:"heat"`
 	Hot        bool            `json:"hot"`
 	Sparkline  []float64       `json:"sparkline_24h,omitempty"`
@@ -244,6 +271,20 @@ func (s *Server) card(ctx context.Context, e *market.Entry) Card {
 			c.EarnPerDay = &Num{q.NetAPR * s.Options.AmountUSD / 365, src, at}
 			c.Warnings = q.RugFlags
 		}
+	}
+	if ev := e.Eval; ev != nil {
+		c.Status, c.Reasons, c.Tier, c.Tenor, c.CapUSD, c.Paused, c.Warnings = ev.Status, ev.Reasons, ev.Tier, ev.Tenor, ev.CapUSD, ev.Paused, ev.Warnings
+		c.NetAPR, c.EarnPerDay = nil, nil
+		if pl := ev.Plan; pl != nil {
+			src := "safliq pricing v2 (SPEC 6) over " + v.SeriesProv.Source
+			at := v.SeriesProv.AsOf
+			c.FeeAPR = &Num{pl.FeeAPR, src, at}
+			c.NetAPR = map[string]*Num{"30": {pl.NetAPR, src, at}}
+			c.EarnPerDay = &Num{pl.EarnPerDay, src, at}
+		}
+	}
+	if s.V3 != nil {
+		_, _, c.Devnet = s.V3.devnetMarket(v.Pool.Address)
 	}
 	// 24h sparkline: hourly candles, fetched for the cards on this page only.
 	if hc, prov, err := s.Deps.CG.HourCandles(ctx, v.Pool.Address, v.TokenSide, 24, 0); err == nil && len(hc) > 0 {

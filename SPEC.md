@@ -33,8 +33,8 @@ Roles:
 | Subsidy | Up to 50% of `c × E[loss]`, paid only from the vault's rake balance, never from underwriter capital |
 | Caps | Locked ≤ 30% of NAV in total and ≤ 10% per market. Expected payout of open covers ≤ 3 × (7-day average daily rake + premiums) |
 | Fees | 0.15% of LP swaps (entry and exit) and 10% of each premium, to the treasury. The UI shows net amounts |
-| Settlement price | Cover: 15-minute TWAP of the mainnet pool at expiry. Predict: 5-minute TWAP of the token's deepest mainnet pool. Never a single tick |
-| Rug and dead pools | A dead pool (5.4) settles at price 0, so the cover pays `c × V0` |
+| Settlement price | Cover: 15-minute TWAP of the token's reference pool at expiry (5.3). Predict: 5-minute TWAP of the token's deepest mainnet pool. Never a single tick |
+| Rug and dead tokens | A token with no price anywhere for 60 minutes before expiry (5.4) settles at 0, so the cover pays `c × V0`. Emptying one pool never pays by itself |
 | Unsellable tokens | Freeze authority, honeypot, transfer fees and transfer hooks are hard-blocked: no LP, no cover, no Predict round |
 | Cover paused | No new cover or renewal for a pool after a 1h price drop over 10% or 1h net selling over 5% of TVL. Existing covers run to expiry |
 | Entry protection | Backend refuses to cosign if the price is off its TWAP, the quote is stale, or min-out is too loose |
@@ -113,25 +113,19 @@ payout  = coverage · (1,000,000 − v(P)) / 1,000,000                  for P < 
 payout  = 0                                                          for P ≥ P0
 ```
 
-`u128` intermediates, round down, and the same formula in Rust, Go and TypeScript with shared test vectors. A dead pool settles at `P = 0`, so `v = 0` and the payout is the full `coverage`. A Spot range centered on P0 is worth at least V0 above P0 (the bins above sell the token on the way up), so there is no loss to cover there.
+`u128` intermediates, round down, and the same formula in Rust, Go and TypeScript with shared test vectors. A dead token (5.4) settles at `P = 0`, so `v = 0` and the payout is the full `coverage`. A Spot range centered on P0 is worth at least V0 above P0 (the bins above sell the token on the way up), so there is no loss to cover there.
 
 **Promise to the user:** at expiry, the vault pays `c` of the position's loss against V0, excluding LP fees earned, measured with the static-position model at the settlement price. Condition: the position is held unchanged until expiry. The linear interpolation between the 16 points is part of the contract.
 
-### 5.3 Settlement price
+### 5.3 Settlement price (token level, decided Dec 13)
 
-`P_settle` is the 15-minute TWAP of the mainnet pool ending at `expiry_ts`: the mean close of the last 15 one-minute candles from the CoinGecko OHLCV endpoint. Expiries sit on a 300-second grid (`expiry_ts % 300 == 0`) so that many covers share one settlement price record.
+`P_settle` is the 15-minute TWAP of the **token's price** ending at `expiry_ts`: the mean close of the last 15 one-minute candles of the token's reference pool. The user decision named CoinGecko token OHLCV (`/onchain/networks/solana/tokens/{mint}/ohlcv/minute`, the token's top pool). Checked live 2026-12-13: for SOL that endpoint follows a fake "MONERO / SOL" pool reporting $1.7B of reserve and has no candle before Dec 9, so Safliq takes the same thing, the token's top pool's OHLCV, with a pool choice a fake token cannot win (`market.RefPools`): among the token's pools from `/onchain/networks/solana/tokens/{mint}/pools`, those paired with wSOL, USDC or USDT (other than the token itself), highest `reserve_in_usd` first, at most 2, then the cover's own pool. The price comes from the first of these that traded in the 60 minutes before expiry. Expiries sit on a 300-second grid (`expiry_ts % 300 == 0`) so that many covers share one settlement price record.
 
-### 5.4 Dead-pool rule
+### 5.4 Dead token rule (replaces the dead-pool rule, decided Dec 13)
 
-A pool is **dead at expiry** when its TVL at expiry is below 10% of the highest TVL the keeper recorded for that pool in the 24 hours before expiry (the keeper snapshots TVL of every enabled market every 5 minutes).
+The cover pays the full `coverage` (`P_settle = 0`) only when the token has **no price anywhere for the 60 minutes before expiry**: none of its reference pools and not the cover's own pool traded. Pulling liquidity from one pool never pays by itself; the TVL-collapse trigger is deleted. The keeper records the evidence for every settlement (pools checked, the pool that set the price, the TWAP window) and the API exposes it next to the cover.
 
-Inactivity alone never makes a pool dead: quiet but healthy pools go minutes without a trade. If the pool has no trade in the 15 minutes before expiry and is not dead, `P_settle` is the close of its last traded candle.
-
-If the pool is dead, `P_settle = 0` and the cover pays the full `C`. This is the rug cover: a pulled pool pays out even when the last traded price still looks high.
-
-The keeper records the evidence for every dead-pool settlement (peak TVL, TVL at expiry, snapshot times, endpoint paths) and the API exposes it next to the cover.
-
-**Historical label (backtest only).** CoinGecko has no TVL history, so a historical window counts as ending dead when the pool has **no trade at all in the 24 hours after the window ends**. Looking ahead is allowed in the backtest because the label is only used to price past windows. A pool that is merely quiet still trades within a day; a rugged pool does not.
+**Historical label (backtest).** The same rule on the same sources, with no lookahead: a window's outcome is known at its end.
 
 ## 6. Pricing
 
@@ -281,7 +275,7 @@ Command `cmd/backtest`. Every test window is priced with the same `pricing.Price
 - **Sample:** the survivorship-free 30–90-day cohort (6.2) plus every DLMM pool created Nov 20 – Dec 10, so the test covers young pools too. The added pools come from the same full address list (section 7), with CoinGecko `pool_created_at`, not from megafilter, which lists pools in full only up to about 5 days old.
 - **Reference position:** $1,000, the default plan range (Spot, 60 bins, 6.5), and its value curve (5.2).
 - **Fit:** tercile cut points and cell means, on windows whose outcome was known before **Dec 6 00:00 UTC**.
-- **Test:** windows starting Dec 6–13, for each tier and each tenor up to the tier's maximum. `k_T` uses only windows that ended before the test window's start. Windows whose 24h dead-pool lookahead runs past the data are skipped. β = 0, since there is no Predict history.
+- **Test:** windows starting Dec 6–13, for each tier and each tenor up to the tier's maximum. `k_T` uses only windows that ended before the test window's start. (Run 2: outcomes need no lookahead.) β = 0, since there is no Predict history.
 - **Report per tier and tenor:**
   - the loss ratio of the proportional cover at c = 30% before subsidy (payouts / gross premiums), overall and per age bucket;
   - reliability, as predicted vs realized mean loss by decile of predicted loss;
@@ -291,6 +285,19 @@ Command `cmd/backtest`. Every test window is priced with the same `pricing.Price
 - The Calibration page shows v1, v2 per tier and tenor, and the live vault coverage ratio (6.11).
 
 Nothing in the model changes after the test result is seen.
+
+**Run 1 (Dec 13, pool-level dead rule): superseded.** Only Established passed (12h, LR 0.36, 4 pools); Emerging failed at 10.4 / 5.9 because three emptied blue-chip pools (two SOL/USDC, one cbBTC/SOL) were labeled dead and paid in full while their tokens did not crash. The user replaced the rule with token-level settlement (5.3, 5.4) and allowed one more run with the same split and an explicit Core sample (`docs/m2/validate-v2-2026-12-13.txt`).
+
+**Run 2 (Dec 13, token-level settlement): the result in force** (`docs/m2/validate-v2-token-2026-12-13.txt`). Sample: 2,083 pools (600 cohort, 1,539 created Nov 20 - Dec 10, 18 Core pools), 230 ever eligible, 120,547 windows; 6h dead share 8.0% / 0.9% / 0.5% / 0.0% by age bucket. Loss ratio at c = 30% before subsidy, test Dec 6-13:
+
+| Tier | 1h | 6h | 12h | 24h | Test pools | Tenor |
+| --- | --- | --- | --- | --- | --- | --- |
+| Core | 0.93 fail | 0.73 | 0.64 | 0.60 | 7 | **24h (trial), capped at $100 per market** |
+| Established | 1.96 | 1.37 | 0.94 | - | 4 | **no cover** (LP open) |
+| Emerging | 0.57 | 0.47 | - | - | 16 | **6h** |
+| New | 0.89 | - | - | - | 42 | **1h** |
+
+Applied by the rule fixed before the run: longest passing tenor per tier; fewer than 10 test pools caps coverage at $100 per market (shown with the sample size on Calibration). Recorded in `pricing/params.go` (`ValidatedTenor`) and `data/calibration_v3.json`.
 
 ### 6.9 Gate G0 (do this first)
 
@@ -424,7 +431,7 @@ Onchain pricing (reflection principle), touch logic, `expire_cover` (merged into
 | `init_market`, `set_market_tier` | admin | Creates a `Market`; sets `tier` and `max_tenor_secs` from validation |
 | `update_price` | oracle | Writes `last_price` for one market (display only) |
 | `buy_cover` | user + quoter | See 8.5 |
-| `post_settlement_price` | oracle | Creates a `SettlementPrice`, only when `now ≥ expiry_ts`, write-once. `price = 0` is valid and marks a dead pool (5.4) |
+| `post_settlement_price` | oracle | Creates a `SettlementPrice`, only when `now ≥ expiry_ts`, write-once. `price = 0` is valid and marks a dead token (5.4) |
 | `settle_cover` | anyone | See 8.6 |
 | `init_round` | oracle | Creates a `Round` with its edges and times |
 | `place_bet` | user | Moves the stake into the Predict escrow, while `now < lock_ts` (the start of the measurement window) |
@@ -462,7 +469,7 @@ Preconditions: `status == Active`, and the `SettlementPrice` for `(market, expir
 
 ### 8.7 Required tests (LiteSVM)
 
-- Proportional payout at 6 prices: at or above P0, between two curve points, exactly on a curve point, near 0, exactly 0 (dead pool pays full `coverage`), and for `c` at 1% and at 30%. Vectors shared with Go and TypeScript.
+- Proportional payout at 6 prices: at or above P0, between two curve points, exactly on a curve point, near 0, exactly 0 (dead token pays full `coverage`), and for `c` at 1% and at 30%. Vectors shared with Go and TypeScript.
 - `buy_cover` fails above the market's `max_tenor_secs` (one case per tier), outside 1–30%, with a bad curve, without the quoter signature, and when the total or market cap would be exceeded.
 - Subsidy: `buy_cover` with `subsidy > rake_balance` fails; at zero rake balance only `subsidy = 0` succeeds; underwriter NAV is unchanged by a subsidized purchase except for the net premium.
 - Rounds: 80/20 split, with winners pro rata and dust to rake; a NoWinner round refunds every stake in full; a Void round refunds; no bet after `lock_ts`; no double claim; no double settle.
@@ -490,8 +497,7 @@ Keep the service skeleton, keeper, and health API. Replace the Pyth price source
 **Keeper:**
 
 - Every 30 seconds: `update_price` for enabled markets.
-- Every 5 minutes: snapshot TVL of every enabled market into SQLite (input to the dead-pool rule).
-- At each 300-second grid point where `Active` covers expire: wait 90 seconds for the candle to close, apply the dead-pool rule (5.4), otherwise compute the 15-minute TWAP, `post_settlement_price`, then `settle_cover` for each cover. Store the dead-pool evidence.
+- At each 300-second grid point where `Active` covers expire: wait 90 seconds for the candle to close, apply the token-level rule (5.3, 5.4), `post_settlement_price`, then `settle_cover` for each cover. Store the dead-pool evidence.
 - Every 15 minutes: `init_round` per eligible Predict token (rounds overlap; bets close when the measurement window opens). At each round close plus 90 seconds: compute the 5-minute TWAP, `post_round_price`, `settle_round`.
 - Retry on failure; every operation is idempotent.
 
@@ -560,7 +566,7 @@ So that a 3-minute video can show a payout:
 | Day | Work | Done when |
 | --- | --- | --- |
 | Done | M0 fork, M1 data and G0, M2 data layer (eligibility, hard blocks, Hot, refresh policy, call counter, Explore API and page) | Committed; v1 pricing failed validation (6.8) |
-| **Dec 13** | Docs diff, tiers, Cover v2 validation per tier and tenor | `cmd/backtest` prints and writes the per-tier/tenor report; tier tenors decided by it. Report, then wait for go |
+| **Dec 13** | Docs diff, tiers, Cover v2 validation per tier and tenor | Done: run 2 (token-level) decided Core 24h ($100 cap), Established none, Emerging 6h, New 1h (6.8) |
 | **Dec 14** | Program (Predict + proportional cover), devnet staging, API | All tests in 8.7 pass; deployed to devnet; section 11 scripts run; one Add LP with cover, one round settled, one cover settled |
 | **Dec 15** | Web, bot bettor, README, 3-minute video, deploy | All six pages work with a test wallet, following the README in 2 minutes |
 
@@ -604,9 +610,9 @@ The points below were written from docs and have not been run:
 - [x] The DLMM `lb_pair` account layout: offsets of the base fee parameters and `bin_step` (read from the IDL). *Checked 2026-12-13 in the IDL of @meteora-ag/dlmm 1.9.14 (bytemuck): discriminator [33,11,49,98,181,101,177,13]; `base_factor` u16 @8, `base_fee_power_factor` u8 @34, `bin_step` u16 @80; base fee = base_factor·bin_step·10·10^power / 1e9 (SDK `getBaseFee`). Read live on 18 mainnet pools: matches Meteora's published base fee on all 18 (0.04% to 3%).*
 - [x] `getProgramAccounts` on the DLMM program with a discriminator filter and an empty `dataSlice` on the configured RPC, and the `lb_pair` account size. *2026-12-13: `lb_pair` size is 904 (IDL). No free RPC serves the call: PublicNode needs a personal token, and Solana Tracker answers 401 "API key is required". The Meteora address list is used instead (section 7).*
 - [x] Megafilter coverage over pool age. *Checked 2026-12-13: Meteora pools per creation day returned: 65–69 at 0–5 days, 15–29 at 7–12 days, 1–12 at 15–90 days. A dropped pool still answers `/pools/{addr}` and OHLCV. So megafilter is not a survivorship-free source.*
-- [ ] The DLMM position account layout: offsets of the `lb_pair` and `owner` fields (read from the IDL).
+- [x] The DLMM position account layout: offsets of the `lb_pair` and `owner` fields (read from the IDL). *Checked 2026-12-13 in @meteora-ag/dlmm 1.9.14: PositionV2 (bytemuck) discriminator [117,176,212,199,245,180,133,182], `lb_pair` @8, `owner` @40.*
 - [x] The SDK function that returns the per-bin allocation for the Spot strategy. *Checked in @meteora-ag/dlmm 1.9.14 source: `toAmountsBothSideByStrategy(..., StrategyType.Spot)`: USDC equal over [min, active], token over [active+1, max] weighted 1/p (equal USD per bin). Mirrored in `pricing.SpotPosition`.*
-- [ ] Devnet pool-creation presets and which pool-creation function currently works.
+- [x] Devnet pool-creation presets and which pool-creation function currently works. *Checked 2026-12-13 on a local validator with the DLMM program cloned from devnet: `createCustomizablePermissionlessLbPair` (bin step 80, fee 30 bps, no preset) works when the creator holds both token X and token Y (error 6060 "token launch proof" otherwise).*
 - [ ] The size of the bundled transaction with the lookup table.
 - [ ] The signing order (wallet first, backend second) with the wallet in use.
 - [ ] Both hackathons' rules on reusing code.

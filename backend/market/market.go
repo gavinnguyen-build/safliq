@@ -64,6 +64,7 @@ type View struct {
 	Mint       *chain.Mint
 	Pair       *chain.LbPair
 	MarketHrs  string         // market-hours coin category, "" if none (SPEC 6.1)
+	Core       bool           // SOL, a liquid staking token or CoinGecko top 200 (SPEC 6.1 tiers)
 	NotDLMM    bool           // lb_pair account is not a DLMM LbPair: drop from the list
 	Series     pricing.Series `json:"-"`
 	SeriesProv coingecko.Provenance
@@ -133,7 +134,10 @@ func (d *Deps) Build(ctx context.Context, p coingecko.Pool) *View {
 			fail("coin categories", err)
 		} else {
 			v.MarketHrs = pricing.MarketHours(co.Categories)
+			v.Core = pricing.IsCore(v.TokenMint, co.Categories, co.Rank)
 		}
+	} else {
+		v.Core = pricing.IsCore(v.TokenMint, nil, nil)
 	}
 
 	// Pool parameters from the mainnet lb_pair account (SPEC 3.2). A pool

@@ -117,3 +117,22 @@ func Defaults() Params {
 		MinCandleHours:  6,
 	}
 }
+
+// ValidatedTenor is the outcome of the one-shot Cover v2 validation, run 2
+// (token-level settlement, 2026-12-13, docs/m2/validate-v2-token-2026-12-13.txt),
+// applied by the rule fixed before the run: each tier gets its longest
+// passing tenor (LR <= 0.9, no age bucket > 1.0); a tier passing on fewer than
+// 10 test pools is capped at $100 of coverage per market. Written after the
+// result and never tuned against it. The API reads the same values from
+// data/calibration_v3.json.
+var ValidatedTenor = map[string]struct {
+	TenorSec  int64
+	CapUSD    float64
+	LossRatio float64
+	TestPools int
+}{
+	"Core":        {TenorSec: 86_400, CapUSD: 100, LossRatio: 0.598, TestPools: 7}, // trial 24h: passed at 24h (SPEC 6.1)
+	"Established": {TenorSec: 0},                                                   // failed at 12h (0.944), 6h (1.372), 1h (1.963): no cover, LP open
+	"Emerging":    {TenorSec: 21_600, LossRatio: 0.474, TestPools: 16},
+	"New":         {TenorSec: 3_600, LossRatio: 0.893, TestPools: 42},
+}
