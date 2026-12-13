@@ -82,20 +82,21 @@ func (s Series) TWAP(t int64, n int) (float64, bool) {
 	return sum / float64(n), true
 }
 
-// ActiveBars counts bars with non-zero volume among the n ending at t.
-func (s Series) ActiveBars(t int64, n int) (int, bool) {
-	first := s.idx(t - int64(60*n))
-	last := s.idx(t - 60)
-	if first < 0 || last < 0 {
-		return 0, false
+// TradedIn reports whether any bar starting in [from, to) has volume.
+func (s Series) TradedIn(from, to int64) bool {
+	if from < s.Start {
+		from = s.Start
 	}
-	k := 0
-	for i := first; i <= last; i++ {
+	for ts := (from + 59) / 60 * 60; ts < to; ts += 60 {
+		i := s.idx(ts)
+		if i < 0 {
+			break
+		}
 		if s.Volume[i] > 0 {
-			k++
+			return true
 		}
 	}
-	return k, true
+	return false
 }
 
 // VolumeSum is the total volume of the bars in [t-dur, t).
@@ -139,7 +140,7 @@ type WindowSpec struct {
 	TermSec     int64
 	StepSec     int64
 	TWAPMinutes int
-	DeadMin     int
+	DeadAfter   int64   // historical dead label: no trade at all in this long after the end (SPEC 5.4)
 	CreatedAt   int64   // pool creation time, unix seconds
 	MinAgeSec   int64   // eligibility at t: pool age (SPEC 6.1)
 	MinHistSec  int64   // eligibility at t: minute-candle history (SPEC 6.1)
@@ -151,7 +152,10 @@ type WindowSpec struct {
 // Windows builds every window that starts on the step grid, ends inside the
 // series, and starts at a time the pool would have met the eligibility rules
 // that can be checked from candles (age, history, 24h volume; historical TVL
-// is not available). The end uses the candle-count dead rule only (SPEC 6.2).
+// is not available). A window ends dead when the pool has no trade at all
+// in the DeadAfter seconds after its end (SPEC 5.4 historical label). A
+// window whose end is followed by no trade yet but less than DeadAfter of
+// data is skipped: its label is not known yet.
 func Windows(s Series, w WindowSpec) []Window {
 	first := s.FirstTrade()
 	if first < 0 || len(s.Close) == 0 {
@@ -176,12 +180,11 @@ func Windows(s Series, w WindowSpec) []Window {
 			continue
 		}
 		end := t + w.TermSec
-		active, ok := s.ActiveBars(end, w.TWAPMinutes)
-		if !ok {
-			continue
-		}
 		win := Window{Start: t, AgeHours: float64(t-w.CreatedAt) / 3600, Vol24hUSD: vol24}
-		if active < w.DeadMin {
+		if !s.TradedIn(end, end+w.DeadAfter) {
+			if end+w.DeadAfter > s.End()+60 {
+				continue // no trade yet, but the lookahead is not over
+			}
 			win.Dead = true
 		} else {
 			p1, ok := s.TWAP(end, w.TWAPMinutes)

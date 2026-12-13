@@ -56,12 +56,14 @@ type vectors struct {
 		FairCohort float64 `json:"fair_cohort"`
 		OwnWeight  float64 `json:"own_weight"`
 		Fair       float64 `json:"fair"`
+		FloorUSD   float64 `json:"floor_usd"`
 		Clean      struct {
 			Premium   float64 `json:"premium"`
 			RugPerDay float64 `json:"rug_per_day"`
+			Margin    float64 `json:"margin"`
 		} `json:"clean"`
 		Risky struct {
-			AgeHours  float64 `json:"age_hours"`
+			Flags     int     `json:"flags"`
 			NetBuy1h  float64 `json:"net_buy_1h"`
 			TVL       float64 `json:"tvl"`
 			RugPerDay float64 `json:"rug_per_day"`
@@ -76,6 +78,9 @@ type vectors struct {
 		TVL          float64 `json:"tvl"`
 		QuoteReserve float64 `json:"quote_reserve"`
 		TermHours    float64 `json:"term_hours"`
+		HoldDays     float64 `json:"hold_days"`
+		FairAPR      float64 `json:"fair_apr"`
+		MarginAPR    float64 `json:"margin_apr"`
 		FeeUSD       float64 `json:"fee_usd"`
 		FeeAPR       float64 `json:"fee_apr"`
 		HeadlineAPR  float64 `json:"headline_apr"`
@@ -187,12 +192,11 @@ func vectorMarket(vs vectors) (Params, Market, Request, []Window, []Window) {
 	for _, w := range vs.Premium.Cohort {
 		cohort = append(cohort, Window{Ratio: w.Ratio})
 	}
-	no, top, gt, nb := "no", 40.0, 80.0, 1000.0
+	top, nb := 40.0, 1000.0
 	a := vs.APR
 	m := Market{P0: pp.P0, TVLUSD: a.TVL, Volume24hUSD: a.Volume24h, Volume6hUSD: a.Volume6h,
-		FeeRate: a.FeeRate, AgeHours: 100, QuoteReserveUSD: a.QuoteReserve, NetBuy1hUSD: &nb,
-		MintAuthority: &no, Top10Pct: &top, GTScore: &gt}
-	r := Request{AmountUSD: pp.AmountUSD, X: vs.Cover.Deductible, TermHours: a.TermHours}
+		FeeRate: a.FeeRate, QuoteReserveUSD: a.QuoteReserve, NetBuy1hUSD: &nb, Top10Pct: &top}
+	r := Request{AmountUSD: pp.AmountUSD, X: vs.Cover.Deductible, TermHours: a.TermHours, HoldDays: a.HoldDays}
 	return p, m, r, own, cohort
 }
 
@@ -218,12 +222,13 @@ func TestPremiumAndAPRVectors(t *testing.T) {
 	near(t, "premium_apr", q.PremiumAPR, a.PremiumAPR)
 	near(t, "entry_apr", q.EntryAPR, a.EntryCostAPR)
 	near(t, "net_apr", q.NetAPR, a.NetAPR)
+	near(t, "margin", q.MarginUSD, pr.Clean.Margin)
+	near(t, "fair_apr", q.FairAPR, a.FairAPR)
+	near(t, "margin_apr", q.MarginAPR, a.MarginAPR)
+	near(t, "fair+rug+margin = premium", q.FairAPR+q.RugAPR+q.MarginAPR+q.FloorAPR, q.PremiumAPR)
 
 	// Risky token: every rug flag on.
-	m.MintAuthority, m.Top10Pct, m.GTScore = nil, nil, nil
-	yes := "yes"
-	m.MintAuthority = &yes
-	m.AgeHours = pr.Risky.AgeHours
+	m.MintAuthority, m.Top10Pct = true, nil
 	nb := pr.Risky.NetBuy1h
 	m.NetBuy1hUSD = &nb
 	m.TVLUSD = pr.Risky.TVL
@@ -234,8 +239,8 @@ func TestPremiumAndAPRVectors(t *testing.T) {
 	near(t, "R risky", q.RugPerDay, pr.Risky.RugPerDay)
 	near(t, "R*C", q.RugUSD, pr.Risky.RugUSD)
 	near(t, "premium risky", q.Premium, pr.Risky.Premium)
-	if len(q.RugFlags) != 5 {
-		t.Errorf("flags = %v, want 5", q.RugFlags)
+	if len(q.RugFlags) != pr.Risky.Flags {
+		t.Errorf("flags = %v, want %d", q.RugFlags, pr.Risky.Flags)
 	}
 }
 
@@ -247,11 +252,12 @@ func TestPremiumFloorAndCap(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !q.PremiumMin || math.Abs(q.Premium-0.003*q.C) > 1e-12 {
-		t.Errorf("floor: premium %.6f, C %.6f, floor applied %v", q.Premium, q.C, q.PremiumMin)
+	if !q.PremiumMin || math.Abs(q.Premium-vs.Premium.FloorUSD) > 1e-12 {
+		t.Errorf("floor: premium %.6f, floor applied %v", q.Premium, q.PremiumMin)
 	}
+	near(t, "floor_apr", q.FloorAPR, q.PremiumAPR)
 	p.RugMintAuthority = 0.5
-	_, r2 := RugSurcharge(p, Market{AgeHours: 1})
+	_, r2 := RugSurcharge(p, Market{MintAuthority: true})
 	if r2 != p.RugCapPerDay {
 		t.Errorf("cap: R = %v", r2)
 	}
@@ -268,34 +274,50 @@ func TestSeriesAndWindows(t *testing.T) {
 	if v, ok := s.TWAP(from+900, 15); !ok || v != 1 {
 		t.Fatalf("TWAP = %v %v", v, ok)
 	}
-	// After the last trade the close carries forward, volume is zero.
-	if n, _ := s.ActiveBars(from+2*86_400+3600, 15); n != 0 {
-		t.Fatalf("active bars after silence = %d", n)
+	if !s.TradedIn(from+86_400, from+86_400+60) || s.TradedIn(from+2*86_400, from+3*86_400) {
+		t.Fatal("TradedIn")
 	}
-	if n, _ := s.ActiveBars(from+86_400, 15); n != 15 {
-		t.Fatalf("active bars = %d", n)
-	}
-	ws := Windows(s, WindowSpec{TermSec: 86_400, StepSec: 900, TWAPMinutes: 15, DeadMin: 3,
+	ws := Windows(s, WindowSpec{TermSec: 86_400, StepSec: 900, TWAPMinutes: 15, DeadAfter: 86_400,
 		CreatedAt: from, MinAgeSec: 6 * 3600, MinHistSec: 6 * 3600, MinVol24h: 0, RangeLo: 0.8, RangeHi: 1.2})
 	if len(ws) == 0 {
 		t.Fatal("no windows")
 	}
+	// The series ends 3 days after from; trades stop at 2 days. A window
+	// ending at e is dead only if no trade in [e, e+24h) and that day is
+	// inside the series: e = 2 days exactly. Windows ending in (1d, 2d)
+	// see a later trade and are live; later ends have unknown labels.
 	var dead, live int
 	for _, w := range ws {
+		end := w.Start + 86_400
 		if w.Dead {
 			dead++
-			if w.Ratio != 0 {
-				t.Fatal("dead window must have ratio 0")
+			if w.Ratio != 0 || end != from+2*86_400 {
+				t.Fatalf("dead window end %d ratio %v", end-from, w.Ratio)
 			}
 		} else {
 			live++
-			if w.Ratio != 1 {
-				t.Fatalf("ratio = %v", w.Ratio)
+			if w.Ratio != 1 || end >= from+2*86_400 {
+				t.Fatalf("live window end %d ratio %v", end-from, w.Ratio)
 			}
 		}
 	}
-	if dead == 0 || live == 0 {
+	if dead != 1 || live == 0 {
 		t.Fatalf("dead %d live %d", dead, live)
+	}
+	// Quiet is not dead: a pool silent for 20h then trading again.
+	var cq []Candle
+	for i := 0; i < 4*1440; i++ {
+		if i >= 2*1440 && i < 2*1440+20*60 {
+			continue
+		}
+		cq = append(cq, Candle{TS: from + int64(i)*60, Close: 1, Volume: 1})
+	}
+	sq := NewSeries(cq, from, from+4*86_400-60)
+	for _, w := range Windows(sq, WindowSpec{TermSec: 86_400, StepSec: 900, TWAPMinutes: 15, DeadAfter: 86_400,
+		CreatedAt: from, MinAgeSec: 0, MinHistSec: 0, MinVol24h: 0, RangeLo: 0.8, RangeHi: 1.2}) {
+		if w.Dead {
+			t.Fatalf("quiet pool window at %d labeled dead", w.Start-from)
+		}
 	}
 	if AgeBucket(23) != 0 || AgeBucket(24) != 1 || AgeBucket(72) != 2 || AgeBucket(14*24) != 3 {
 		t.Error("age buckets")
@@ -307,22 +329,27 @@ func TestSeriesAndWindows(t *testing.T) {
 
 func TestHardBlocks(t *testing.T) {
 	no, yes, unk := "no", "yes", "unknown"
-	clean := TokenSafety{FreezeAuthority: &no, IsHoneypot: &no, MintChecked: true}
-	if b := HardBlocks(clean); len(b) != 0 {
-		t.Fatalf("clean token blocked: %v", b)
+	for _, hp := range []*string{&no, &unk, nil} {
+		if b := HardBlocks(TokenSafety{IsHoneypot: hp, MintChecked: true}); len(b) != 0 {
+			t.Fatalf("clean token blocked (honeypot %v): %v", hp, b)
+		}
 	}
 	cases := []TokenSafety{
-		{FreezeAuthority: &yes, IsHoneypot: &no, MintChecked: true},
-		{FreezeAuthority: nil, IsHoneypot: &no, MintChecked: true},
-		{FreezeAuthority: &no, IsHoneypot: &unk, MintChecked: true},
-		{FreezeAuthority: &no, IsHoneypot: nil, MintChecked: true},
-		{FreezeAuthority: &no, IsHoneypot: &no, MintChecked: true, TransferFee: true},
-		{FreezeAuthority: &no, IsHoneypot: &no, MintChecked: true, TransferHook: true},
-		{FreezeAuthority: &no, IsHoneypot: &no, MintChecked: false},
+		{IsHoneypot: &yes, MintChecked: true},
+		{IsHoneypot: &no, MintChecked: true, FreezeAuthority: true},
+		{IsHoneypot: &no, MintChecked: true, TransferFee: true},
+		{IsHoneypot: &no, MintChecked: true, TransferHook: true},
+		{IsHoneypot: &no, MintChecked: false},
 	}
 	for i, c := range cases {
 		if len(HardBlocks(c)) == 0 {
 			t.Errorf("case %d not blocked", i)
 		}
+	}
+	if MarketHours([]string{"Solana Ecosystem", "Tokenized Stocks"}) != "Tokenized Stocks" || MarketHours([]string{"Meme"}) != "" {
+		t.Error("market hours")
+	}
+	if len(Ineligible(Defaults(), 1e6, 1e6, 100, 100, "Tokenized Stocks")) != 1 || len(Ineligible(Defaults(), 1e6, 1e6, 100, 100, "")) != 0 {
+		t.Error("ineligible market hours")
 	}
 }

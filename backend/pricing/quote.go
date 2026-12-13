@@ -38,27 +38,26 @@ func SelectCohort(all []CohortWindow, ageB, tvlB, minWindows int) (ws []Window, 
 }
 
 // Market is what the quote needs about the mainnet pool and its token at
-// quote time. Pointers are nil when CoinGecko returned null; a null rug
+// quote time. Pointers are nil when CoinGecko returned null; a null holder
 // field counts as the flag being on (SPEC 6.3).
 type Market struct {
 	P0              float64 // 15-minute TWAP now, USD per token
 	TVLUSD          float64 // reserve_in_usd
 	Volume24hUSD    float64
 	Volume6hUSD     float64
-	FeeRate         float64 // pool base fee as a fraction (0.003 = 0.3%)
-	AgeHours        float64
+	FeeRate         float64 // pool base fee as a fraction (0.003 = 0.3%), from lb_pair
 	QuoteReserveUSD float64 // quote-side reserve of the mainnet pool (SPEC 6.6)
 	NetBuy1hUSD     *float64
 
-	MintAuthority *string  // "yes" / "no"
+	MintAuthority bool     // mint authority still set (mint account, RPC)
 	Top10Pct      *float64 // holders.distribution_percentage.top_10, percent
-	GTScore       *float64
 }
 
 type Request struct {
 	AmountUSD float64
 	X         float64 // deductible as a fraction of V0
-	TermHours float64
+	TermHours float64 // cover term T (24h; renewed daily)
+	HoldDays  float64 // holding period H (SPEC 6.5): entry cost is spread over it
 }
 
 // Quote is the full result, every component kept so the API can show it.
@@ -84,6 +83,7 @@ type Quote struct {
 	RugFlags   []string `json:"rug_flags"`
 	RugPerDay  float64  `json:"rug_per_day"`
 	RugUSD     float64  `json:"rug_usd"`
+	MarginUSD  float64  `json:"margin_usd"`
 	Premium    float64  `json:"premium"`
 	PremiumMin bool     `json:"premium_floor_applied"`
 
@@ -96,12 +96,20 @@ type Quote struct {
 	PremiumAPR  float64 `json:"premium_apr"`
 	EntryAPR    float64 `json:"entry_cost_apr"`
 	NetAPR      float64 `json:"net_apr_after_cover"`
+
+	// Cost breakdown, each annualized like the premium (SPEC 6.9 rerun
+	// report). FairAPR + RugAPR + MarginAPR = PremiumAPR unless the floor
+	// applied; FloorAPR is the floor's top-up in that case.
+	FairAPR   float64 `json:"fair_apr"`
+	RugAPR    float64 `json:"surcharge_apr"`
+	MarginAPR float64 `json:"margin_apr"`
+	FloorAPR  float64 `json:"floor_apr"`
 }
 
 // Price builds the position, the cover and the premium for one request
 // (SPEC 5, 6.2-6.6). own and cohort are windows for the same term.
 func Price(p Params, m Market, r Request, own, cohort []Window) (Quote, error) {
-	if m.P0 <= 0 || r.AmountUSD <= 0 || r.TermHours <= 0 {
+	if m.P0 <= 0 || r.AmountUSD <= 0 || r.TermHours <= 0 || r.HoldDays <= 0 {
 		return Quote{}, errors.New("price: invalid input")
 	}
 	pos, swap, err := SpotPosition(m.P0, r.AmountUSD, p.BinStepBps, p.BinsBelow, p.BinsAbove)
@@ -162,9 +170,12 @@ func Price(p Params, m Market, r Request, own, cohort []Window) (Quote, error) {
 	q.RugUSD = perDay * r.TermHours / 24 * cov.C
 
 	// Premium (SPEC 6.4).
-	q.Premium = (q.Fair + q.RugUSD) * (1 + p.Margin)
-	if floor := p.MinPremiumFrac * cov.C; q.Premium < floor {
-		q.Premium, q.PremiumMin = floor, true
+	q.MarginUSD = (q.Fair + q.RugUSD) * p.Margin
+	q.Premium = q.Fair + q.RugUSD + q.MarginUSD
+	floorTop := 0.0
+	if q.Premium < p.MinPremiumUSD {
+		floorTop = p.MinPremiumUSD - q.Premium
+		q.Premium, q.PremiumMin = p.MinPremiumUSD, true
 	}
 
 	// APR (SPEC 6.5).
@@ -186,41 +197,37 @@ func Price(p Params, m Market, r Request, own, cohort []Window) (Quote, error) {
 		q.HeadlineAPR = m.Volume24hUSD * m.FeeRate / m.TVLUSD * 365
 	}
 
-	// Entry cost (SPEC 6.6). Exit value is taken as the token value at entry.
+	// Entry cost (SPEC 6.6), spread over the holding period H (SPEC 6.5).
+	// Exit value is taken as the token value at entry.
 	exit := swap
 	impIn := swap / (m.QuoteReserveUSD + swap)
 	impOut := exit / (m.QuoteReserveUSD + exit)
 	q.EntryCost = swap*(m.FeeRate+impIn) + exit*(m.FeeRate+impOut)
 
-	q.PremiumAPR = q.Premium / v0 * 365 / termDays
-	q.EntryAPR = q.EntryCost / v0 * 365 / termDays
+	ann := func(usd float64) float64 { return usd / v0 * 365 / termDays }
+	q.PremiumAPR = ann(q.Premium)
+	q.FairAPR, q.RugAPR, q.MarginAPR, q.FloorAPR = ann(q.Fair), ann(q.RugUSD), ann(q.MarginUSD), ann(floorTop)
+	q.EntryAPR = q.EntryCost / v0 * 365 / r.HoldDays
 	q.NetAPR = q.FeeAPR - q.PremiumAPR - q.EntryAPR
 	return q, nil
 }
 
 // RugSurcharge returns the flags that are on and the per-day surcharge
-// (SPEC 6.3). A nil field counts as the flag on, at its highest level.
+// (SPEC 6.3). A null top-10 share counts as the highest level. A null 1h net
+// buy volume also counts as the flag on: SPEC 6.3 states the null rule for
+// the holder field only; we read it the conservative way for this one too.
 func RugSurcharge(p Params, m Market) ([]string, float64) {
 	var flags []string
 	var r float64
 	add := func(name string, v float64) { flags = append(flags, name); r += v }
-	if m.MintAuthority == nil || *m.MintAuthority != "no" {
-		add("mint_authority_open", p.RugMintAuthority)
+	if m.MintAuthority {
+		add("mint_authority_set", p.RugMintAuthority)
 	}
 	switch {
 	case m.Top10Pct == nil || *m.Top10Pct > 70:
 		add("top10_over_70", p.RugTop10Over70)
 	case *m.Top10Pct > 50:
 		add("top10_over_50", p.RugTop10Over50)
-	}
-	switch {
-	case m.AgeHours < 24:
-		add("pool_under_24h", p.RugAgeUnder24h)
-	case m.AgeHours < 72:
-		add("pool_under_72h", p.RugAgeUnder72h)
-	}
-	if m.GTScore == nil || *m.GTScore < p.RugGTScoreMin {
-		add("gt_score_under_30", p.RugLowGTScore)
 	}
 	if m.NetBuy1hUSD == nil || (m.TVLUSD > 0 && -*m.NetBuy1hUSD > p.RugNetSellFrac*m.TVLUSD) {
 		add("net_selling_1h", p.RugNetSelling)

@@ -17,27 +17,27 @@ type Params struct {
 	K2Frac float64 // spec default: K2 = 0.2 * P0. G0 fallback: 0.3
 
 	// Fair premium (SPEC 6.2).
-	WindowStepSec  int64   // spec: 15-minute step between historical windows
-	TWAPMinutes    int     // spec: 15-minute TWAP (SPEC 5.3)
-	DeadMinActive  int     // spec: dead if fewer than 3 of the last 15 candles traded (SPEC 5.4)
-	OwnFullWindows float64 // spec: w = min(1, n_own / 2000) * 0.5
-	OwnMaxWeight   float64 // spec: 0.5
+	WindowStepSec    int64   // spec: 15-minute step between historical windows
+	TWAPMinutes      int     // spec: 15-minute TWAP (SPEC 5.3)
+	DeadLookaheadSec int64   // spec 5.4 historical label: dead if no trade at all in the 24h after the window
+	OwnFullWindows   float64 // spec: w = min(1, n_own / 2000) * 0.5
+	OwnMaxWeight     float64 // spec: 0.5
 
-	// Rug surcharge (SPEC 6.3), per day, additive, capped.
-	RugMintAuthority float64 // spec: +1%
-	RugTop10Over50   float64 // spec: +1%
-	RugTop10Over70   float64 // spec: +2% (replaces the +1%)
-	RugAgeUnder24h   float64 // spec: +2%
-	RugAgeUnder72h   float64 // spec: +1%
-	RugLowGTScore    float64 // spec: +1% when gt_score < 30
-	RugNetSelling    float64 // spec: +1% when 1h net selling > 5% of TVL
-	RugGTScoreMin    float64 // spec: 30
+	// Rug surcharge (SPEC 6.3), per day, additive, capped. Pool age is not
+	// a surcharge: the cohort age bucket prices it.
+	RugMintAuthority float64 // spec: +0.5% when the mint authority is still set (mint account)
+	RugTop10Over50   float64 // spec: +0.5%
+	RugTop10Over70   float64 // spec: +1% (replaces the +0.5%)
+	RugNetSelling    float64 // spec: +0.5% when 1h net selling > 5% of TVL
 	RugNetSellFrac   float64 // spec: 5% of TVL
-	RugCapPerDay     float64 // spec: capped at 10% per day
+	RugCapPerDay     float64 // spec: capped at 2% per day
 
 	// Premium (SPEC 6.4).
-	Margin         float64 // spec: m = 0.20
-	MinPremiumFrac float64 // spec: floor 0.003 * C
+	Margin        float64 // spec: m = 0.20
+	MinPremiumUSD float64 // spec: fixed floor $0.10 (transaction cost of writing a cover)
+
+	// Holding period (SPEC 6.5): entry cost is spread over H days.
+	DefaultHoldDays float64 // spec: H = 7 days default; Explore assumes 7
 
 	// APR (SPEC 6.5).
 	DecayMin float64 // spec: clamp(..., 0.25, 1)
@@ -59,25 +59,23 @@ func Defaults() Params {
 
 		K2Frac: 0.2,
 
-		WindowStepSec:  15 * 60,
-		TWAPMinutes:    15,
-		DeadMinActive:  3,
-		OwnFullWindows: 2000,
-		OwnMaxWeight:   0.5,
+		WindowStepSec:    15 * 60,
+		TWAPMinutes:      15,
+		DeadLookaheadSec: 24 * 3600,
+		OwnFullWindows:   2000,
+		OwnMaxWeight:     0.5,
 
-		RugMintAuthority: 0.01,
-		RugTop10Over50:   0.01,
-		RugTop10Over70:   0.02,
-		RugAgeUnder24h:   0.02,
-		RugAgeUnder72h:   0.01,
-		RugLowGTScore:    0.01,
-		RugNetSelling:    0.01,
-		RugGTScoreMin:    30,
+		RugMintAuthority: 0.005,
+		RugTop10Over50:   0.005,
+		RugTop10Over70:   0.01,
+		RugNetSelling:    0.005,
 		RugNetSellFrac:   0.05,
-		RugCapPerDay:     0.10,
+		RugCapPerDay:     0.02,
 
-		Margin:         0.20,
-		MinPremiumFrac: 0.003,
+		Margin:        0.20,
+		MinPremiumUSD: 0.10,
+
+		DefaultHoldDays: 7,
 
 		DecayMin: 0.25,
 		DecayMax: 1,
