@@ -1,0 +1,115 @@
+/* Safliq. Brand: Satoshi, #836EF9 on #0B0712, hexagon S logo.
+ * Layout and colors follow "Safliq UI UX.html" (Explore board).
+ */
+@font-face {
+  font-family: Satoshi;
+  src: url("/fonts/Satoshi-Variable.woff2") format("woff2");
+  font-weight: 300 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  --bg: #0b0712;
+  --card: #0e091a;
+  --panel: #120c22;
+  --line: #1e1733;
+  --line-2: #2e2350;
+  --hover: #15102a;
+  --text: #f2f0fa;
+  --text-2: #d8d4ea;
+  --muted: #a9a4c2;
+  --dim: #7e7898;
+  --brand: #836ef9;
+  --brand-2: #a897ff;
+  --brand-soft: #c9beff;
+  --good: #7ef0be;
+  --good-bg: #0f2a20;
+  --bad: #ff9ead;
+  --bad-bg: #2a1420;
+  --warn: #ffc29e;
+  --warn-bg: #24170f;
+  --hot: #ff9f5a;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--text); }
+body { font: 14px/1.45 Satoshi, system-ui, sans-serif; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
+button, input { font: inherit; color: inherit; }
+a { color: #b6a8ff; text-decoration: none; }
+a:hover { color: #ddd7fe; }
+
+.sf-shell { min-height: 100vh; display: flex; flex-wrap: wrap; }
+.sf-side { flex: 1 1 232px; max-width: 232px; min-width: 200px; padding: 28px 16px; border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: 32px; }
+.sf-brand { display: flex; align-items: center; gap: 10px; padding: 0 8px; color: var(--text); font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
+.sf-nav { display: flex; flex-direction: column; gap: 4px; }
+.sf-nav a, .sf-nav span { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 10px; color: var(--muted); font-size: 14px; }
+.sf-nav a.on { background: #1a1233; color: var(--text); font-weight: 500; }
+.sf-nav a:hover { background: var(--hover); }
+.sf-nav span.soon { opacity: .55; cursor: default; }
+.sf-nav .soon i { margin-left: auto; font-style: normal; font-size: 11px; color: var(--dim); }
+
+.sf-main { flex: 999 1 560px; min-width: 0; padding: 24px 40px 40px; display: flex; flex-direction: column; gap: 28px; }
+.sf-head { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
+.sf-head h1 { margin: 0; font-size: 40px; font-weight: 700; letter-spacing: -0.03em; }
+.sf-chip { display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--line); font-size: 13px; color: var(--muted); }
+.sf-dot { width: 7px; height: 7px; border-radius: 50%; background: #5ee2a0; }
+
+.sf-bar { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; justify-content: space-between; }
+.sf-tabs { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); }
+.sf-tabs button { height: 36px; padding: 0 14px; border: 0; border-radius: 9px; background: transparent; color: var(--muted); font-weight: 500; font-size: 13px; cursor: pointer; display: flex; align-items: center; gap: 6px; }
+.sf-tabs button.on { background: #241b40; color: var(--text); }
+.sf-tabs .n { color: var(--dim); font-size: 12px; }
+.sf-search { display: flex; align-items: center; gap: 10px; padding: 0 14px; height: 44px; flex: 0 1 340px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); color: var(--muted); }
+.sf-search input { flex: 1; min-width: 0; background: none; border: 0; outline: none; color: var(--text); }
+
+.sf-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; }
+.sf-card { border: 1px solid var(--line); border-radius: 20px; background: var(--card); padding: 22px; display: flex; flex-direction: column; gap: 18px; transition: border-color .15s, transform .15s; }
+.sf-card:hover { border-color: #3a2c70; transform: translateY(-2px); }
+.sf-card-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.sf-pair { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.sf-coins { position: relative; width: 54px; height: 34px; flex: none; }
+.sf-coins span { position: absolute; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 14px; }
+.sf-coins .a { left: 0; color: var(--bg); }
+.sf-coins .b { left: 20px; border: 2px solid var(--card); color: #fff; font-size: 12px; }
+.sf-name { font-size: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sf-name i { font-style: normal; color: var(--dim); font-weight: 400; }
+.sf-sub { font-size: 12px; color: var(--muted); }
+.sf-pill { display: inline-flex; align-items: center; height: 26px; padding: 0 10px; border-radius: 999px; font-size: 12px; font-weight: 500; white-space: nowrap; flex: none; }
+.sf-pill.ok { background: #1b1440; color: var(--brand-soft); }
+.sf-pill.bad { background: var(--bad-bg); color: var(--bad); }
+.sf-pill.blocked, .sf-pill.na { background: #1e1626; color: var(--muted); }
+
+.sf-spark { position: relative; }
+.sf-spark svg { width: 100%; height: 72px; display: block; }
+.sf-spark .chg { position: absolute; top: 0; right: 0; font-size: 12px; font-weight: 500; }
+.sf-spark .none { height: 72px; display: grid; place-items: center; color: var(--dim); font-size: 12px; border: 1px dashed var(--line); border-radius: 12px; }
+
+.sf-earn { display: flex; flex-direction: column; gap: 2px; }
+.sf-earn .l { font-size: 12px; color: var(--muted); }
+.sf-earn .v { font-size: 32px; font-weight: 700; letter-spacing: -0.03em; }
+.sf-earn .v small { font-size: 15px; font-weight: 500; color: var(--muted); letter-spacing: 0; }
+.sf-earn .x { font-size: 12px; color: var(--dim); }
+.sf-reason { display: flex; align-items: center; gap: 12px; font-size: 14px; color: var(--text-2); }
+
+.sf-foot { margin-top: auto; padding-top: 16px; border-top: 1px solid #1a1430; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.sf-flags { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.sf-flag { display: inline-flex; align-items: center; height: 26px; padding: 0 9px; border-radius: 8px; white-space: nowrap; font-size: 12px; background: var(--warn-bg); color: var(--warn); }
+.sf-flag.clean { background: var(--good-bg); color: var(--good); }
+.sf-cta { flex: none; width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; background: var(--line); color: var(--muted); border: 0; }
+.sf-cta.go { background: var(--brand); color: var(--bg); }
+
+.sf-more { display: flex; justify-content: center; }
+.sf-more button { height: 44px; padding: 0 20px; border-radius: 12px; border: 1px solid var(--line-2); background: transparent; color: var(--brand-soft); cursor: pointer; }
+.sf-empty, .sf-error { padding: 48px 0; text-align: center; color: var(--muted); }
+.sf-error { color: var(--bad); }
+.sf-note { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; font-size: 12px; color: var(--dim); }
+.sf-skel { height: 300px; border-radius: 20px; background: linear-gradient(90deg, #0e091a, #15102a, #0e091a); background-size: 200% 100%; animation: sf-sh 1.4s infinite; border: 1px solid var(--line); }
+@keyframes sf-sh { to { background-position: -200% 0; } }
+
+@media (max-width: 720px) {
+  .sf-side { max-width: none; flex-basis: 100%; border-right: 0; border-bottom: 1px solid var(--line); padding: 16px; gap: 16px; }
+  .sf-nav { flex-direction: row; flex-wrap: wrap; }
+  .sf-main { padding: 20px 16px 32px; }
+}

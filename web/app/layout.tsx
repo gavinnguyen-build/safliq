@@ -1,20 +1,16 @@
 import type { Metadata, Viewport } from "next";
-import { Inter, JetBrains_Mono } from "next/font/google";
-import "./globals.css";
-
-const sans = Inter({ subsets: ["latin", "vietnamese"], variable: "--font-sans" });
-const mono = JetBrains_Mono({ subsets: ["latin", "vietnamese"], variable: "--font-mono" });
+import "./safliq.css";
 
 export const metadata: Metadata = {
-  title: "Parachute · Liquidation cover",
-  description: "Buy cover that pays out if your perp position gets liquidated. Built on Solana.",
+  title: "Safliq · Protected liquidity on Meteora DLMM",
+  description: "One-click LP into Meteora DLMM long-tail pools with capped loss, priced from CoinGecko onchain data.",
 };
 
-export const viewport: Viewport = { themeColor: "#0b0c0e" };
+export const viewport: Viewport = { themeColor: "#0B0712" };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={`${sans.variable} ${mono.variable}`}>
+    <html lang="en">
       <body>{children}</body>
     </html>
   );

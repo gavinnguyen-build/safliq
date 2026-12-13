@@ -11,6 +11,8 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"sync/atomic"
 	"time"
 
@@ -25,6 +27,8 @@ const LbPairSize = 904
 
 // Calls counts RPC requests sent, for the scan's cost log.
 var Calls atomic.Int64
+
+var maxAccountsRe = regexp.MustCompile(`maximum of (\d+) accounts`)
 
 type rawAccount struct {
 	Owner string   `json:"owner"`
@@ -87,14 +91,27 @@ func redact(s, url string) string {
 
 // multiple reads up to any number of accounts, 100 per call. A missing
 // account has a nil entry.
+// Some endpoints cap the batch below 100 (PublicNode's free endpoint: "A
+// maximum of 10 accounts is allowed", checked 2026-12-13); the cap the RPC
+// states is adopted and the call retried.
 func (c *Client) multiple(ctx context.Context, addrs []string) (map[string]*rawAccount, error) {
 	out := map[string]*rawAccount{}
-	for i := 0; i < len(addrs); i += MaxMultipleAccounts {
-		chunk := addrs[i:min(i+MaxMultipleAccounts, len(addrs))]
+	for i := 0; i < len(addrs); {
+		size := int(c.batch.Load())
+		if size <= 0 {
+			size = MaxMultipleAccounts
+		}
+		chunk := addrs[i:min(i+size, len(addrs))]
 		var res struct {
 			Value []*rawAccount `json:"value"`
 		}
 		if err := c.rpc(ctx, "getMultipleAccounts", []any{chunk, map[string]string{"encoding": "base64", "commitment": "confirmed"}}, &res); err != nil {
+			if m := maxAccountsRe.FindStringSubmatch(err.Error()); m != nil {
+				if n, _ := strconv.Atoi(m[1]); n > 0 && n < size {
+					c.batch.Store(int64(n))
+					continue
+				}
+			}
 			return nil, err
 		}
 		if len(res.Value) != len(chunk) {
@@ -103,6 +120,7 @@ func (c *Client) multiple(ctx context.Context, addrs []string) (map[string]*rawA
 		for j, a := range chunk {
 			out[a] = res.Value[j]
 		}
+		i += len(chunk)
 	}
 	return out, nil
 }

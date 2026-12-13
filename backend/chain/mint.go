@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gagliardetto/solana-go"
@@ -58,12 +59,13 @@ func (m Mint) HasFreezeAuthority() bool { return m.FreezeAuthority != "" }
 // Client is a small read-only JSON-RPC client with a 10-minute cache
 // (SPEC 7: cache RPC reads for 10 minutes).
 type Client struct {
-	http *http.Client
-	url  string
-	ttl  time.Duration
-	mu   sync.Mutex
-	mint map[string]Mint
-	pool map[string]LbPair
+	http  *http.Client
+	url   string
+	ttl   time.Duration
+	mu    sync.Mutex
+	mint  map[string]Mint
+	pool  map[string]LbPair
+	batch atomic.Int64 // getMultipleAccounts batch size; 0 = MaxMultipleAccounts
 }
 
 // New uses the given mainnet RPC URL, or MainnetRPC.
