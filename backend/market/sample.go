@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"safliq/backend/coingecko"
+	"safliq/backend/poollist"
 	"safliq/backend/pricing"
 )
 
@@ -69,20 +70,21 @@ func (s *Sample) Priced(bucket int) bool {
 }
 
 type SampleOptions struct {
-	Mode           string // "onchain" (needs an RPC with getProgramAccounts) or "young"
-	ListPath       string // on-chain address list cache (fetched once)
-	IndexPath      string // address -> pool_created_at cache (fetched once per address)
-	CreatedMinDays int    // onchain: sample pools created between these ages
-	CreatedMaxDays int
-	MaxPools       int // onchain: deterministic sample size from the range (>= 300 per M2)
-	YoungDays      int // young: creation days 0..YoungDays-1, which megafilter still lists in full
-	Workers        int
-	Log            func(format string, a ...any)
+	Mode            string // "onchain" (needs an RPC with getProgramAccounts) or "young"
+	ListPath        string // on-chain address list cache (fetched once)
+	MeteoraListPath string // fallback address list (Meteora, addresses only), cached once
+	IndexPath       string // address -> pool_created_at cache (fetched once per address)
+	CreatedMinDays  int    // onchain: sample pools created between these ages
+	CreatedMaxDays  int
+	MaxPools        int // onchain: deterministic sample size from the range (>= 300 per M2)
+	YoungDays       int // young: creation days 0..YoungDays-1, which megafilter still lists in full
+	Workers         int
+	Log             func(format string, a ...any)
 }
 
 func DefaultSampleOptions() SampleOptions {
 	return SampleOptions{
-		Mode: "onchain", ListPath: "data/lbpair_list.json", IndexPath: "data/pool_index.json",
+		Mode: "onchain", ListPath: "data/lbpair_list.json", MeteoraListPath: "data/meteora_pool_list.json", IndexPath: "data/pool_index.json",
 		CreatedMinDays: 30, CreatedMaxDays: 90, MaxPools: 600,
 		YoungDays: 6, Workers: 6, Log: func(string, ...any) {},
 	}
@@ -106,7 +108,14 @@ func (d *Deps) BuildSample(ctx context.Context, termHours float64, o SampleOptio
 	case "onchain":
 		list, err := d.Chain.ListLbPairs(ctx, o.ListPath)
 		if err != nil {
-			return nil, fmt.Errorf("on-chain pool list: %w", err)
+			// No RPC served getProgramAccounts: fall back to Meteora's pool
+			// list, addresses only (SPEC 7 exception). Every address is still
+			// owner-checked over RPC below; no Meteora number is used.
+			o.Log("sample: getProgramAccounts failed (%v); using the Meteora pool list for addresses", err)
+			list, err = poollist.Meteora(ctx, o.MeteoraListPath, o.Log)
+			if err != nil {
+				return nil, fmt.Errorf("pool list: getProgramAccounts failed and %w", err)
+			}
 		}
 		s.ListedLbPairs = len(list.Addresses)
 		s.Sources = append(s.Sources, list.Source)
