@@ -1,18 +1,24 @@
 # CLAUDE.md
 
-Safliq (protected liquidity on Meteora DLMM). Hackathon build, hard deadline **23:59 UTC 15 Dec 2026**. `SPEC.md` is the source of truth. Read it fully before any change. If code and spec disagree, stop and ask.
+Safliq (Predict + LP + Cover on Meteora DLMM). Hackathon build, hard deadline **23:59 UTC 15 Dec 2026**. `SPEC.md` is the source of truth. Read it fully before any change. If code and spec disagree, stop and ask.
 
 ## What this is
 
-One-click LP into Meteora DLMM long-tail pools with capped loss. The loss beyond a deductible is paid by an underwriter vault. The premium is priced from CoinGecko onchain data. Devnet for funds and transactions, mainnet CoinGecko data for every number.
+Three parts feed one vault (SPEC 1, direction fixed Dec 13):
+
+- **Predict:** 15-minute parimutuel price-range rounds. Losing stakes go 80% to the winners and 20% to the vault.
+- **LP:** one-click Meteora DLMM LP on any pool that passes the owner check and the hard blocks.
+- **Cover:** optional proportional cover. The vault pays `c` (1–30%) of the position's loss at expiry, with tenor by token tier. It is funded by premiums and the Predict rake.
+
+Premiums are priced from CoinGecko onchain data. Devnet holds funds and transactions; every number comes from mainnet CoinGecko data.
 
 ## Origin
 
 The repo starts as a copy of Parachute (liquidation cover): Anchor program, Go keeper/API, Next.js web. We reuse the code only.
 
 - New repo, new program ID, crate renamed to `safliq`. Never touch or redeploy the Parachute deployment.
-- Keep: vault, LP shares, deposit/withdraw, collateral lock at purchase, 30% NAV lock cap, platform fee tiers, LiteSVM test harness, Go service skeleton, web shell and wallet wiring.
-- Remove: onchain pricing (reflection principle), touch logic, `expire_cover`, long/short, Pyth reader.
+- Keep: vault, LP shares, deposit/withdraw, collateral lock at purchase, 30% NAV lock cap, LiteSVM test harness, Go service skeleton, web shell and wallet wiring.
+- Remove: onchain pricing (reflection principle), touch logic, `expire_cover`, long/short, Pyth reader, platform fee tiers (now a flat 10% of premium), the K1/K2 put spread.
 - Before deleting or rewriting a Parachute module, read it and reuse what fits. Do not rewrite working code for style.
 
 ## Repo map
@@ -42,17 +48,18 @@ Program ID `a7RDWmv8KM4GisHxPc24jpjnZKsneNLUoS9HKAj8gFs`; keypair in `target/dep
 
 ## Order of work
 
-Follow the milestones in SPEC section 13: M0 fork, M1 data and gate G0, M2 pricing and backtest, M3 program, M4 devnet and transaction, M5 web, M6 submission.
+Follow the schedule in SPEC section 13: Dec 13 docs, tiers and v2 validation; Dec 14 program (Predict + proportional cover), devnet staging and API; Dec 15 web, bot bettor, README, video, deploy. M0, M1 and the M2 data layer are done.
 
-- **G0 is a real gate.** After `cmd/gate` prints its table, stop and report the result. Do not start M3 until the user says go.
-- **G0 gets one rerun** after the Dec 13 spec fixes (SPEC 6.9). Never change a pricing constant to make G0 pass; constants move only on the backtest training split. If the rerun fails, the fallback (Safliq Lens) is the plan.
+- G0 and v1 are history (SPEC 6.8, 6.9). Do not rerun or retune them.
+- **Cover v2 validation is one shot per tier and tenor** (SPEC 6.8): fit before Dec 6, test Dec 6–13, no model change after seeing the test. A failing tenor falls to the next shorter one; a failing New tier gets no cover. After the validation, report and wait for the user's go before the program.
 - Finish and verify one milestone before starting the next. Report against its "done when" line.
 - When behind, cut in the order of SPEC section 14. Propose the cut, do not decide alone.
 
 ## Invariants (never break)
 
-1. **Full collateral.** `vault.locked` equals the sum of `coverage` over `Active` covers, and the vault token balance is at least `locked`. No pro-rata payouts anywhere.
-2. **Payout formula** is exactly `coverage * clamp(k1 - price, 0, k1 - k2) / (k1 - k2)`, `u128` intermediate, round down. Same formula in Rust, Go and TypeScript, with shared test vectors.
+1. **Full collateral.** `vault.locked` equals the sum of `coverage` (= `c · V0`) over `Active` covers. The vault token balance is at least `locked + rake_balance`. Cover payouts are never pro-rated. The only pro-rata split is the Predict parimutuel payout, by design. The Predict escrow always holds at least what open and unclaimed bets are owed.
+1a. **Subsidies never touch underwriter principal.** They draw only on `rake_balance`, and stop at zero.
+2. **Payout formula** is exactly SPEC 5.2: `payout = coverage * (1e6 - v(P)) / 1e6` for `P < P0`, else 0. `v(P)` is the linear interpolation of the quoter-signed 16-point curve; `u128` intermediates, round down. Same formula in Rust, Go and TypeScript, with shared test vectors. Predict split: winners `stake + 0.8 · L · stake / W`, rake `0.2 · L` plus dust; no winner means a full refund.
 3. **One pricing function.** Live quotes and the backtest call the same Go code in `pricing/`. No second implementation, no notebook-only logic.
 4. **Mainnet numbers only.** Every market number (price, volume, TVL, holders, settlement) comes from the mainnet pool via CoinGecko. Pool parameters (base fee, bin step) and mint data (authorities, Token-2022 extensions) come from mainnet accounts over read-only RPC. No other third-party API, Meteora's included, with one narrow exception: when no RPC serves `getProgramAccounts`, the cohort's list of pool *addresses* may come from Meteora's pool list (`dlmm.datapi.meteora.ag/pools`). Addresses only: no number from it is read, and each address is owner-checked as a DLMM `lb_pair` over RPC (SPEC 7, user decision 2026-12-13). The devnet pool price is never used for pricing, settlement or IL.
 5. **Provenance.** Every number the API returns carries `source` (CoinGecko endpoint path) and `as_of`. The UI shows it.
@@ -60,8 +67,9 @@ Follow the milestones in SPEC section 13: M0 fork, M1 data and gate G0, M2 prici
 7. **No hand-edited prices, ever.** Fabricated results disqualify the entry. Demo mode replays a recorded window of real CoinGecko candles on the one flagged replay market, only when `DEMO_MODE=true`, with the REPLAY banner showing the source pool and time range.
 8. **Secrets.** The CoinGecko key, oracle key and quoter key live in backend env only. Never in `web/`, never committed. Keep `.env.example` current.
 9. **Devnet only.** No mainnet transactions, no Jupiter. Read-only mainnet RPC calls are allowed only to read mint accounts and DLMM `lb_pair` accounts (SPEC section 3).
-10. **Hard blocks are absolute.** A blocked token never gets a quote, a cover or an Add LP transaction. The backend re-checks before cosigning.
+10. **Hard blocks are absolute.** A blocked token never gets a quote, a cover, an Add LP transaction or a Predict round. The backend re-checks before cosigning. A pool under "Cover paused" (SPEC 6.3) gets no new cover or renewal; the backend re-checks that too.
 11. **Hot is ranking only.** The heat score (SPEC 6.10) drives the Hot filter tab and its sort order. It never changes a premium, an eligibility check or a block, and cards carry no Hot badge.
+12. **Settlement is never a single tick.** Cover uses the 15-minute TWAP, Predict the 5-minute TWAP, both from CoinGecko OHLCV of the mainnet pool. Every demo-bot bet is tagged "BOT" in the UI and the README.
 
 ## Conventions
 
@@ -87,7 +95,7 @@ Do not guess account offsets or response field names.
 ## Testing
 
 - Program: all tests in SPEC section 8.7 must pass before any devnet deploy.
-- Pricing: unit tests for `V(P)`, `K1`, `C`, payout and premium against hand-computed vectors. Put the vectors in a JSON file shared by the Rust, Go and TypeScript tests.
+- Pricing: unit tests for `V(P)`, the 16-point curve, the proportional payout, the Predict split and the premium (with k, blend, subsidy, floor) against hand-computed vectors. Put the vectors in a JSON file shared by the Rust, Go and TypeScript tests.
 - Keeper: settlement is idempotent. Test a retry after a failed send.
 - Before calling anything done, run it. State what you ran and what it printed.
 
