@@ -225,7 +225,7 @@ func (s *Server) plan(w http.ResponseWriter, r *http.Request) {
 		}
 		now := time.Now().Unix()
 		expiry := (now + e.TenorSec + onchain.ExpiryGrid/2) / onchain.ExpiryGrid * onchain.ExpiryGrid
-		args := onchain.BuyCoverArgs{CBps: uint16(req.CBps), TenorSecs: uint32(e.TenorSec), V0: uint64(pl.V0 * 1e6), Curve: [16]uint32(pl.Curve),
+		args := onchain.BuyCoverArgs{CBps: uint16(req.CBps), TenorSecs: uint32(e.TenorSec), V0: uint64(math.Round(pl.V0 * 1e6)), Curve: [16]uint32(pl.Curve),
 			EntryPrice: uint64(math.Round(ent.View.Market.P0 * onchain.PriceScale)), ExpiryTS: expiry,
 			Premium: uint64(math.Ceil(cov.Premium * 1e6)), Subsidy: uint64(math.Floor(cov.Subsidy * 1e6))}
 		id := newID()

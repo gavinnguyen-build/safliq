@@ -80,6 +80,12 @@ type View struct {
 func (v *View) Blocked() bool  { return len(v.Blocks) > 0 }
 func (v *View) Eligible() bool { return len(v.Ineligible) == 0 && len(v.Errors) == 0 }
 
+type freshKey struct{}
+
+// WithFresh makes Build fetch token info past the cache, for quotes that
+// must carry no CoinGecko number older than 60 s (SPEC 6.7).
+func WithFresh(ctx context.Context) context.Context { return context.WithValue(ctx, freshKey{}, true) }
+
 // Load fetches a pool by address.
 func (d *Deps) Load(ctx context.Context, addr string) (*View, error) {
 	p, err := d.CG.Pool(ctx, addr)
@@ -101,7 +107,11 @@ func (d *Deps) Build(ctx context.Context, p coingecko.Pool) *View {
 	fail := func(what string, err error) { v.Errors = append(v.Errors, fmt.Sprintf("%s: %v", what, err)) }
 
 	// Token info (honeypot, holders, coin id).
-	if t, err := d.CG.TokenInfo(ctx, v.TokenMint); err != nil {
+	tokenInfo := d.CG.TokenInfo
+	if ctx.Value(freshKey{}) != nil {
+		tokenInfo = func(ctx context.Context, mint string) (coingecko.TokenInfo, error) { return d.CG.FreshTokenInfo(ctx, mint) }
+	}
+	if t, err := tokenInfo(ctx, v.TokenMint); err != nil {
 		fail("token info", err)
 	} else {
 		v.Token = &t

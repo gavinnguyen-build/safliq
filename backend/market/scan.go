@@ -279,7 +279,7 @@ const MaxQuoteAge = 60 * time.Second
 // market number it uses is older than MaxQuoteAge. Hard blocks and
 // eligibility are re-checked exactly as in a scan.
 func (d *Deps) QuoteFresh(ctx context.Context, addr string, sample *Sample, o ScanOptions) (*Entry, error) {
-	v, err := d.Load(ctx, addr)
+	v, err := d.Load(WithFresh(ctx), addr)
 	if err != nil {
 		return nil, err
 	}
