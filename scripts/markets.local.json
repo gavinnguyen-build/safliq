@@ -1,0 +1,3 @@
+[
+  {"symbol": "tSOL", "mirrors": "SOL", "mainnet_pool": "5rCf1DM8LjKTw4YqhnoLcngyZYeNnQqztScTogYHAS6", "mainnet_mint": "So11111111111111111111111111111111111111112", "decimals": 9, "tier": 3, "max_tenor_secs": 43200, "max_coverage_usd": 0, "predict": true}
+]

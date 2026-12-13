@@ -1,0 +1,45 @@
+{
+  "cluster": "localnet",
+  "rpc": "http://127.0.0.1:8899",
+  "program_id": "a7RDWmv8KM4GisHxPc24jpjnZKsneNLUoS9HKAj8gFs",
+  "dlmm_program": "LBUZKhRxPF3XUpBCjp4YzTKgLccjZhTSDM9YuVaPwxo",
+  "admin": "HbPyAfnN3WzFLMHa4hVqspFa2U4UyR4bCHZJEtpfFtEE",
+  "oracle": "FfPCrXRPLVbGW9t1Q54XGJbJczopyhfzfK1jpdsXmfB1",
+  "quoter": "EG1UhQw28T6j57c5eyuKB1qvw8nU15A7eLUxuRqXEfrA",
+  "bot": "EZJRGYs12uLDW8W4HtZ9tFKx5Wu5p9VQ9t7phmWRQWzE",
+  "vault_state": "8ftUSmauy7xhNew77UMsRcfDN3mkEHZ9x7WyHTKJkRoi",
+  "usdc_mint": "6ei1WkBQfJB4ipH6xY38oDagPK9o6yBGPeG4JksUZ43e",
+  "share_mint": "6wfG1cGSUWTzwagcPWTamURykNDLudymbDWZcdU3NqH4",
+  "vault": "DXLvFXfowAPEoiYeCBPmr6ei8ChSHTqSX8wpK2bGyNeL",
+  "escrow": "EDzPYGkCikDJDsZnweopiE45NbuEJEs2isr1bicDjKnA",
+  "treasury": "5aQFiW4jxANxBMgBXV9W5Rk4xsqdhs9fhRhzJJNhH4VJ",
+  "markets": {
+    "tSOL": {
+      "mirrors": "SOL",
+      "mainnet_pool": "5rCf1DM8LjKTw4YqhnoLcngyZYeNnQqztScTogYHAS6",
+      "mainnet_mint": "So11111111111111111111111111111111111111112",
+      "decimals": 9,
+      "tier": 3,
+      "max_tenor_secs": 43200,
+      "max_coverage_usd": 0,
+      "replay": false,
+      "predict": true,
+      "test_mint": "EnVdxZ1DmYfRTqqjKEVjRdsfzmrXBdJ9e9S2PWuuXqCr",
+      "created_price_usd": 57.46055764282493,
+      "created_price_source": "/onchain/simple/networks/solana/token_price/So11111111111111111111111111111111111111112",
+      "created_price_as_of": "2026-12-13T14:08:42.581Z",
+      "minted": true,
+      "lb_pair": "EwdKD7PEjcF8C2QqW1tTtBdfW851Fx54nehjRur3ew1d",
+      "active_id": -359,
+      "bin_arrays": [
+        -7,
+        -6,
+        -5
+      ],
+      "seed_position": "6MW7XwfzuEA3upujg4KfeMwLFeaF2ohYc63TMGxD5ffj",
+      "market": "H4To6cgG6stAiRRR2RRTzzaW8uthoyw7SUndV2nLYUpT"
+    }
+  },
+  "lookup_table": "Ga4KAC9s7UgCGKr4qAUkkCoPB6xrG3Kim7d7mMw93tqC",
+  "lookup_table_extended": 16
+}
