@@ -14,6 +14,7 @@ Built for the CoinGecko × Superteam hackathon (Long Tail track).
 
 ## Contents
 
+- [Live on devnet](#live-on-devnet)
 - [How CoinGecko API is used](#how-coingecko-api-is-used)
 - [How Solana is used](#how-solana-is-used)
 - [How Safliq makes money](#how-safliq-makes-money)
@@ -27,6 +28,18 @@ Built for the CoinGecko × Superteam hackathon (Long Tail track).
 - [Screenshots](#screenshots)
 
 ---
+
+## Live on devnet
+
+| | Address |
+| --- | --- |
+| Program | [`a7RDWmv8KM4GisHxPc24jpjnZKsneNLUoS9HKAj8gFs`](https://explorer.solana.com/address/a7RDWmv8KM4GisHxPc24jpjnZKsneNLUoS9HKAj8gFs?cluster=devnet) |
+| Vault state | [`8ftUSmauy7xhNew77UMsRcfDN3mkEHZ9x7WyHTKJkRoi`](https://explorer.solana.com/address/8ftUSmauy7xhNew77UMsRcfDN3mkEHZ9x7WyHTKJkRoi?cluster=devnet) |
+| tUSDC mint | [`6ei1WkBQfJB4ipH6xY38oDagPK9o6yBGPeG4JksUZ43e`](https://explorer.solana.com/address/6ei1WkBQfJB4ipH6xY38oDagPK9o6yBGPeG4JksUZ43e?cluster=devnet) |
+| Address lookup table | [`HTeq83A1ukSmj6kcdfuurb7Ee5gFZEq34yaSNvczXz8o`](https://explorer.solana.com/address/HTeq83A1ukSmj6kcdfuurb7Ee5gFZEq34yaSNvczXz8o?cluster=devnet) |
+| BOT bettor (tagged in the UI) | [`EZJRGYs12uLDW8W4HtZ9tFKx5Wu5p9VQ9t7phmWRQWzE`](https://explorer.solana.com/address/EZJRGYs12uLDW8W4HtZ9tFKx5Wu5p9VQ9t7phmWRQWzE?cluster=devnet) |
+
+Markets, pools and the treasury are in [`deployments/devnet.json`](deployments/devnet.json).
 
 ## How CoinGecko API is used
 
@@ -152,7 +165,7 @@ go run ./cmd/api                # http://127.0.0.1:8080, keeper starts when the 
 # 2. Web
 cd ../web
 echo "NEXT_PUBLIC_API_URL=http://127.0.0.1:8080" > .env.local
-echo "NEXT_PUBLIC_RPC_URL=https://api.devnet.solana.com" >> .env.local
+echo "NEXT_PUBLIC_RPC_URL=https://api.devnet.solana.com,https://api.devnet.sonic.game" >> .env.local   # used in turn on 429
 npm install && npm run dev      # http://localhost:3000
 ```
 
