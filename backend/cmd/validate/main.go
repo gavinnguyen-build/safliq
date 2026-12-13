@@ -8,6 +8,11 @@
 // subsidy, over windows that were not "Cover paused" (the cover a user could
 // have bought). The all-windows figure is reported next to it.
 //
+// Run 2 (user decision 2026-12-13, option 2): settlement is token-level
+// (SPEC 5.3, 5.4). Outcomes use the token's reference pools plus the pool
+// itself; dead means no trade in any of them for the 60 minutes before the
+// end. An explicit Core sample is added. Same split, run once.
+//
 //	cd backend && set -a && . ./.env && set +a && go run ./cmd/validate
 package main
 
@@ -87,8 +92,8 @@ func main() {
 	testEndS := flag.String("test-end", "2026-12-14T00:00:00Z", "test windows start before this time")
 	c := flag.Float64("c", 0.30, "coverage share for the loss ratio")
 	amount := flag.Float64("amount", 1000, "position size in USD")
-	out := flag.String("out", "data/calibration_v2.json", "JSON output for the Calibration page")
-	samplePath := flag.String("sample-file", "data/sample_v2.json", "sample cache")
+	out := flag.String("out", "data/calibration_v3.json", "JSON output for the Calibration page")
+	samplePath := flag.String("sample-file", "data/sample_v3.json", "sample cache")
 	flag.Parse()
 	split, _ := time.Parse(time.RFC3339, *splitS)
 	testEnd, _ := time.Parse(time.RFC3339, *testEndS)
@@ -105,6 +110,10 @@ func main() {
 	so.Mode = "onchain"
 	so.ExtraFrom = time.Date(2026, 11, 20, 0, 0, 0, 0, time.UTC)
 	so.ExtraTo = time.Date(2026, 12, 11, 0, 0, 0, 0, time.UTC)
+	// Core sample over the same dates as the 30-90-day cohort's history.
+	so.CoreFrom = time.Now().UTC().Add(-90 * 24 * time.Hour).Truncate(24 * time.Hour)
+	so.CorePerToken = 2
+	so.CoreMinReserveUSD = 250_000
 	so.Log = func(f string, a ...any) { fmt.Printf(f+"\n", a...) }
 	t0 := time.Now()
 	s, err := d.LoadOrBuildSample(ctx, *samplePath, 24, 48*time.Hour, so)
@@ -115,7 +124,7 @@ func main() {
 	fmt.Printf("sample ready in %s (CoinGecko calls %d, cache hits %d, RPC calls %d)\n\n", time.Since(t0).Round(time.Second), calls, hits, chain.Calls.Load())
 
 	// Sample report.
-	fmt.Printf("sample: %s\n  plus %s: %d pools\n", s.RangeNote, s.ExtraRange, s.ExtraPools)
+	fmt.Printf("sample: %s\n  plus %s: %d pools\n  plus %s: %d pools\n", s.RangeNote, s.ExtraRange, s.ExtraPools, s.CoreRange, s.CorePools)
 	fmt.Printf("  address list %d, known to CoinGecko %d, sampled %d, kept %d, left out for market hours %d, fetch errors %d\n",
 		s.ListedLbPairs, s.KnownToCG, s.Sampled, len(s.Pools), len(s.Excluded), s.Errors)
 	everElig, core := 0, 0
@@ -127,7 +136,22 @@ func main() {
 			core++
 		}
 	}
-	fmt.Printf("  ever eligible %d (Core token %d), state windows %d\n", everElig, core, len(s.StateWindows))
+	coreSamp := 0
+	for _, sp := range s.Pools {
+		if sp.CoreSamp && sp.EverElig {
+			coreSamp++
+		}
+	}
+	fmt.Printf("  ever eligible %d (Core token %d, from the Core sample %d), state windows %d\n", everElig, core, coreSamp, len(s.StateWindows))
+	{
+		var src = map[int8]int{}
+		for _, w := range s.StateWindows {
+			if o := w.Out[1]; o.OK && !o.Dead {
+				src[o.Src]++
+			}
+		}
+		fmt.Printf("  6h settlement source: reference pool 1 %d, reference pool 2 %d, the pool itself %d\n", src[0], src[1], src[-1])
+	}
 	ws := s.StateWindows
 	{
 		var n, dead [4]int
@@ -159,7 +183,7 @@ func main() {
 	// the training windows (1h outcome known, the largest set).
 	var trainAny []pricing.StateWindow
 	for _, w := range ws {
-		if w.Out[0].OK && w.KnownAt(0, p.DeadLookaheadSec) < split.Unix() {
+		if w.Out[0].OK && w.KnownAt(0, 0) < split.Unix() {
 			trainAny = append(trainAny, w)
 		}
 	}
@@ -173,7 +197,7 @@ func main() {
 	for ti := range pricing.Tenors {
 		var train []pricing.StateWindow
 		for _, w := range ws {
-			if w.Out[ti].OK && w.KnownAt(ti, p.DeadLookaheadSec) < split.Unix() {
+			if w.Out[ti].OK && w.KnownAt(ti, 0) < split.Unix() {
 				train = append(train, w)
 			}
 		}
@@ -200,7 +224,7 @@ func main() {
 			if !l.OK {
 				continue
 			}
-			ev = append(ev, pricing.ExpEvent{Known: w.KnownAt(ti, p.DeadLookaheadSec), Realized: curve.LossShare(o.Ratio), Predicted: el(l)})
+			ev = append(ev, pricing.ExpEvent{Known: w.KnownAt(ti, 0), Realized: curve.LossShare(o.Ratio), Predicted: el(l)})
 		}
 		exps[ti] = pricing.NewExperience(ev)
 		_ = el
@@ -327,17 +351,28 @@ func main() {
 	// Tenor per tier: the longest passing tenor at or below the cap, walking
 	// down (a failing tenor falls to the next shorter one).
 	fmt.Println("\nCover tenor per tier (longest passing tenor, falling to the next shorter one on failure):")
-	decided := map[string]string{}
+	decided := map[string]any{}
+	anyPass := false
 	for tier := pricing.TierCore; tier >= pricing.TierNew; tier-- {
-		got := "no cover"
+		got := map[string]any{"tenor": "no cover"}
+		line := "no cover (LP stays open)"
 		for ti := pricing.TierMaxTenor[tier]; ti >= 0; ti-- {
 			if r := res[[2]int{tier, ti}]; r != nil && r.Pass {
-				got = r.Tenor
+				anyPass = true
+				got = map[string]any{"tenor": r.Tenor, "tenor_sec": r.TenorSec, "test_pools": r.Pools, "loss_ratio": r.Sold.LR}
+				line = fmt.Sprintf("%s (LR %.2f, %d test pools)", r.Tenor, r.Sold.LR, r.Pools)
+				if r.Pools < 10 {
+					got["coverage_cap_usd"] = 100
+					line += ", coverage capped at $100 per market (fewer than 10 test pools)"
+				}
 				break
 			}
 		}
 		decided[pricing.TierNames[tier]] = got
-		fmt.Printf("  %-11s %s\n", pricing.TierNames[tier], got)
+		fmt.Printf("  %-11s %s\n", pricing.TierNames[tier], line)
+	}
+	if !anyPass {
+		fmt.Println("  no tier passed: cover ships as Experimental, coverage capped at $100 per market, measured loss ratio shown")
 	}
 
 	// Cells.
@@ -355,13 +390,15 @@ func main() {
 		list = append(list, res[k])
 	}
 	doc := map[string]any{
-		"version": "v2", "generated_at": time.Now().UTC(), "split": split, "test_end": testEnd,
+		"version": "v2-token", "experimental": !anyPass, "settlement": "token-level: reference pools (market.RefPools) plus the pool itself; dead = no trade in any for 60 minutes before the end", "generated_at": time.Now().UTC(), "split": split, "test_end": testEnd,
 		"c": *c, "amount_usd": *amount, "vol_cuts": cuts, "cell_min_windows": p.CellMinWindows,
 		"k":       map[string]any{"lo": p.KLo, "hi": p.KHi, "lookback_days": p.KLookbackSec / 86400},
-		"sample":  map[string]any{"range": s.RangeNote, "extra": s.ExtraRange, "extra_pools": s.ExtraPools, "pools": len(s.Pools), "ever_eligible": everElig, "state_windows": len(ws), "sources": s.Sources},
+		"sample":  map[string]any{"range": s.RangeNote, "extra": s.ExtraRange, "extra_pools": s.ExtraPools, "core": s.CoreRange, "core_pools": s.CorePools, "pools": len(s.Pools), "ever_eligible": everElig, "state_windows": len(ws), "sources": s.Sources},
 		"results": list, "tenor_by_tier": decided,
 		"v1": map[string]any{"result": "failed", "loss_ratio_x20_30_40": []float64{1.664, 1.873, 1.948}, "predicted_vs_realized": []float64{0.033, 0.182},
 			"young_loss_ratio_range": []float64{0.36, 0.46}, "source": "docs/m2/backtest-onchain-2026-12-13.txt"},
+		"v2_pool_level": map[string]any{"result": "superseded (pool-level dead rule)", "source": "docs/m2/validate-v2-2026-12-13.txt",
+			"tenor_by_tier": map[string]string{"Core": "no test windows", "Established": "12h (LR 0.36, 4 pools)", "Emerging": "fail (LR 10.42 at 1h, 5.91 at 6h)", "New": "fail (LR 1.03 at 1h)"}},
 	}
 	b, _ := json.MarshalIndent(doc, "", " ")
 	_ = os.MkdirAll(filepath.Dir(*out), 0o755)

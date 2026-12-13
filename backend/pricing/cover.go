@@ -145,8 +145,11 @@ func Tier(in TierInput) int {
 
 // IsCore applies the Core token rule: SOL, a liquid staking token (CoinGecko
 // category "Liquid Staking Tokens"), or market cap rank <= 200.
+// SOLMint is the wrapped SOL mint.
+const SOLMint = "So11111111111111111111111111111111111111112"
+
 func IsCore(mint string, categories []string, rank *int) bool {
-	if mint == "So11111111111111111111111111111111111111112" {
+	if mint == SOLMint {
 		return true
 	}
 	for _, c := range categories {

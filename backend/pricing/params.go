@@ -19,7 +19,9 @@ type Params struct {
 	// Fair premium (SPEC 6.2).
 	WindowStepSec    int64   // spec: 15-minute step between historical windows
 	TWAPMinutes      int     // spec: 15-minute TWAP (SPEC 5.3)
-	DeadLookaheadSec int64   // spec 5.4 historical label: dead if no trade at all in the 24h after the window
+	DeadLookaheadSec int64   // v1 only (SPEC 5.4 before Dec 13): dead if no trade at all in the 24h after the window
+	DeadNoPriceSec   int64   // spec 5.4 (user decision 2026-12-13): the token is dead when it has no trade in any of its sources for the 60 minutes before expiry
+	RefPoolsPerToken int     // spec 5.3: settle on the token's reference pools (market.RefPools), at most this many plus the pool itself
 	OwnFullWindows   float64 // spec: w = min(1, n_own / 2000) * 0.5
 	OwnMaxWeight     float64 // spec: 0.5
 
@@ -76,6 +78,8 @@ func Defaults() Params {
 		WindowStepSec:    15 * 60,
 		TWAPMinutes:      15,
 		DeadLookaheadSec: 24 * 3600,
+		DeadNoPriceSec:   3600,
+		RefPoolsPerToken: 2,
 		OwnFullWindows:   2000,
 		OwnMaxWeight:     0.5,
 

@@ -395,3 +395,65 @@ func (c *Client) TokensMulti(ctx context.Context, mints []string) (map[string]To
 	}
 	return out, nil
 }
+
+// TokenPools is page 1 of /onchain/networks/solana/tokens/{mint}/pools (up
+// to 20 pools, CoinGecko's default order). Checked live 2026-12-13: for SOL
+// the top results are fake "MONERO / SOL" pools with over $1B of reported
+// reserve, so callers must not take the first pool blindly (see
+// market.RefPools).
+func (c *Client) TokenPools(ctx context.Context, mint string, ttl time.Duration) ([]Pool, error) {
+	body, prov, err := c.get(ctx, "/onchain/networks/"+Network+"/tokens/"+mint+"/pools", url.Values{"page": {"1"}}, ttl)
+	if err != nil {
+		return nil, err
+	}
+	return c.decodePools(body, prov)
+}
+
+// MarketCoin is one row of /coins/markets.
+type MarketCoin struct {
+	ID     string  `json:"id"`
+	Symbol string  `json:"symbol"`
+	Rank   *int    `json:"market_cap_rank"`
+	MCap   float64 `json:"market_cap"`
+}
+
+// CoinsMarkets is one page of /coins/markets in USD, optionally for one
+// category id (e.g. "liquid-staking-tokens"), cached 6 hours.
+func (c *Client) CoinsMarkets(ctx context.Context, category string, page, perPage int) ([]MarketCoin, Provenance, error) {
+	q := url.Values{"vs_currency": {"usd"}, "order": {"market_cap_desc"}, "page": {strconv.Itoa(page)}, "per_page": {strconv.Itoa(perPage)}}
+	if category != "" {
+		q.Set("category", category)
+	}
+	body, prov, err := c.get(ctx, "/coins/markets", q, TTLCoin)
+	if err != nil {
+		return nil, Provenance{}, err
+	}
+	var out []MarketCoin
+	if err := json.Unmarshal(body, &out); err != nil {
+		return nil, Provenance{}, fmt.Errorf("%s: decode: %w", prov.Source, err)
+	}
+	return out, prov, nil
+}
+
+// CoinSolanaMints maps CoinGecko coin ids to their Solana mint, from
+// /coins/list?include_platform=true (one call, cached 24 hours).
+func (c *Client) CoinSolanaMints(ctx context.Context) (map[string]string, Provenance, error) {
+	body, prov, err := c.get(ctx, "/coins/list", url.Values{"include_platform": {"true"}}, 24*time.Hour)
+	if err != nil {
+		return nil, Provenance{}, err
+	}
+	var rows []struct {
+		ID        string            `json:"id"`
+		Platforms map[string]string `json:"platforms"`
+	}
+	if err := json.Unmarshal(body, &rows); err != nil {
+		return nil, Provenance{}, fmt.Errorf("%s: decode: %w", prov.Source, err)
+	}
+	out := map[string]string{}
+	for _, r := range rows {
+		if m := r.Platforms["solana"]; m != "" {
+			out[r.ID] = m
+		}
+	}
+	return out, prov, nil
+}

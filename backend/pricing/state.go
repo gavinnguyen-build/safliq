@@ -71,11 +71,13 @@ func (s Series) closeBefore(t int64) (float64, bool) {
 	return s.Close[i], true
 }
 
-// Outcome is one window's result for one tenor.
+// Outcome is one window's result for one tenor (SPEC 5.3, 5.4: token-level
+// settlement, decided 2026-12-13).
 type Outcome struct {
-	Ratio float64 `json:"r"`  // TWAP15(t+T)/TWAP15(t); 0 if dead
-	Dead  bool    `json:"d"`  // no trade in the 24h after the end (SPEC 5.4)
-	OK    bool    `json:"ok"` // label known within the data
+	Ratio float64 `json:"r"`           // token TWAP15(t+T) / TWAP15(t); 0 if dead
+	Dead  bool    `json:"d"`           // the token had no trade in any source for the 60 minutes before t+T
+	OK    bool    `json:"ok"`          // label known within the data
+	Src   int8    `json:"s,omitempty"` // price source used: index into the settle sources; -1 = the pool itself
 }
 
 // StateWindow is one historical window with its state at start and its
@@ -88,17 +90,24 @@ type StateWindow struct {
 	Out [NTenors]Outcome `json:"out"`
 }
 
-// KnownAt is when the outcome for tenor i is certain: the end plus the full
-// dead-pool lookahead (a conservative rule, used for the time split and the
-// experience factor).
-func (w StateWindow) KnownAt(i int, deadAfter int64) int64 {
-	return w.Start + Tenors[i] + deadAfter
+// KnownAt is when the outcome for tenor i is certain. With token-level
+// settlement the label needs no lookahead past expiry (the dead check looks
+// back 60 minutes), so this is the end of the window plus `after`.
+func (w StateWindow) KnownAt(i int, after int64) int64 {
+	return w.Start + Tenors[i] + after
 }
 
 // StateWindows builds windows on the step grid at the times the pool met the
 // eligibility rules checkable from candles (as Windows does), with features
-// and outcomes for every tenor.
-func StateWindows(s Series, w WindowSpec, pool string, core bool) []StateWindow {
+// from the pool's own series and outcomes from the token's price.
+//
+// settle holds the token's USD price series from its reference pools
+// (market.RefPools), most preferred first; the pool's own series is the last
+// source. The token is dead at the end of a window when no source traded in
+// the noPrice seconds before it; then the ratio is 0. Otherwise the ratio is
+// TWAP15(end) / TWAP15(t) on the first source that traded in that lookback
+// and has both TWAPs. Every series must cover the same minute range as s.
+func StateWindows(s Series, w WindowSpec, pool string, core bool, settle []Series, noPrice int64) []StateWindow {
 	first := s.FirstTrade()
 	if first < 0 || len(s.Close) == 0 {
 		return nil
@@ -111,13 +120,13 @@ func StateWindows(s Series, w WindowSpec, pool string, core bool) []StateWindow 
 		start = min
 	}
 	start = (start + w.StepSec - 1) / w.StepSec * w.StepSec
+	srcs := append(append([]Series{}, settle...), s)
 	var out []StateWindow
 	for t := start; t+Tenors[0] <= s.End()+60; t += w.StepSec {
 		if s.VolumeSum(t, 86_400) < w.MinVol24h {
 			continue
 		}
-		p0, ok := s.TWAP(t, w.TWAPMinutes)
-		if !ok || p0 <= 0 {
+		if p0, ok := s.TWAP(t, w.TWAPMinutes); !ok || p0 <= 0 {
 			continue
 		}
 		f, ok := FeaturesAt(s, t, w.CreatedAt)
@@ -131,14 +140,7 @@ func StateWindows(s Series, w WindowSpec, pool string, core bool) []StateWindow 
 			if end > s.End()+60 {
 				continue
 			}
-			if !s.TradedIn(end, end+w.DeadAfter) {
-				if end+w.DeadAfter > s.End()+60 {
-					continue
-				}
-				sw.Out[i] = Outcome{Dead: true, OK: true}
-			} else if p1, ok := s.TWAP(end, w.TWAPMinutes); ok {
-				sw.Out[i] = Outcome{Ratio: p1 / p0, OK: true}
-			}
+			sw.Out[i] = SettleOutcome(srcs, t, end, w.TWAPMinutes, noPrice)
 			any = any || sw.Out[i].OK
 		}
 		if any {
@@ -146,6 +148,36 @@ func StateWindows(s Series, w WindowSpec, pool string, core bool) []StateWindow 
 		}
 	}
 	return out
+}
+
+// SettleOutcome applies the token-level settlement rule to one window. The
+// last source is the pool itself (Src -1).
+func SettleOutcome(srcs []Series, t, end int64, twapMin int, noPrice int64) Outcome {
+	alive := false
+	for _, src := range srcs {
+		if src.TradedIn(end-noPrice, end) {
+			alive = true
+			break
+		}
+	}
+	if !alive {
+		return Outcome{Dead: true, OK: true}
+	}
+	for j, src := range srcs {
+		if !src.TradedIn(end-noPrice, end) {
+			continue
+		}
+		p0, ok0 := src.TWAP(t, twapMin)
+		p1, ok1 := src.TWAP(end, twapMin)
+		if ok0 && ok1 && p0 > 0 {
+			k := int8(j)
+			if j == len(srcs)-1 {
+				k = -1
+			}
+			return Outcome{Ratio: p1 / p0, OK: true, Src: k}
+		}
+	}
+	return Outcome{}
 }
 
 // ---- State cells (SPEC 6.2) ----

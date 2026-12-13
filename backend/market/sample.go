@@ -49,7 +49,12 @@ type Sample struct {
 	StateWindows []pricing.StateWindow `json:"state_windows,omitempty"`
 	ExtraRange   string                `json:"extra_range,omitempty"`
 	ExtraPools   int                   `json:"extra_pools,omitempty"`
-	Sources      []string              `json:"sources"`
+	CoreRange    string                `json:"core_range,omitempty"`
+	CorePools    int                   `json:"core_pools,omitempty"`
+	// Settlement is token-level (SPEC 5.3, 5.4): the reference pools used
+	// per sampled pool, for the report.
+	RefPools map[string][]string `json:"ref_pools,omitempty"`
+	Sources  []string            `json:"sources"`
 }
 
 // SamplePool is one sampled pool and what it contributed. A pool that was
@@ -64,7 +69,8 @@ type SamplePool struct {
 	Dead      int       `json:"dead_windows"`
 	Error     string    `json:"error,omitempty"`
 	Core      bool      `json:"core,omitempty"`
-	Extra     bool      `json:"extra,omitempty"` // from the extra creation range
+	Extra     bool      `json:"extra,omitempty"`       // from the extra creation range
+	CoreSamp  bool      `json:"core_sample,omitempty"` // from the explicit Core sample
 	StateWins int       `json:"state_windows,omitempty"`
 }
 
@@ -89,8 +95,13 @@ type SampleOptions struct {
 	// ExtraFrom/ExtraTo add every pool created in [ExtraFrom, ExtraTo) from
 	// the same full address list (SPEC 6.8 v2 validation: Nov 20 - Dec 10).
 	ExtraFrom, ExtraTo time.Time
-	Workers            int
-	Log                func(format string, a ...any)
+	// CoreFrom, when set, adds the main Meteora DLMM pools of the Core tokens
+	// (market.CorePools), with history from CoreFrom only.
+	CoreFrom          time.Time
+	CorePerToken      int
+	CoreMinReserveUSD float64
+	Workers           int
+	Log               func(format string, a ...any)
 }
 
 func DefaultSampleOptions() SampleOptions {
@@ -116,6 +127,7 @@ func (d *Deps) BuildSample(ctx context.Context, termHours float64, o SampleOptio
 	s := &Sample{Mode: o.Mode, TermHours: termHours, BuiltAt: now.UTC()}
 	var pools []coingecko.Pool
 	extraSet := map[string]bool{}
+	coreSet := map[string]bool{}
 	switch o.Mode {
 	case "onchain":
 		list, err := d.Chain.ListLbPairs(ctx, o.ListPath)
@@ -171,6 +183,26 @@ func (d *Deps) BuildSample(ctx context.Context, termHours float64, o SampleOptio
 		}
 		for _, a := range extra {
 			extraSet[a] = true
+		}
+		if !o.CoreFrom.IsZero() {
+			cps, srcs, err := d.CorePools(ctx, o.CorePerToken, o.CoreMinReserveUSD)
+			if err != nil {
+				return nil, fmt.Errorf("core sample: %w", err)
+			}
+			have := map[string]bool{}
+			for _, p := range pools {
+				have[p.Address] = true
+			}
+			for _, p := range cps {
+				coreSet[p.Address] = true
+				if !have[p.Address] {
+					pools = append(pools, p)
+				}
+			}
+			s.Sources = append(s.Sources, srcs...)
+			s.CorePools = len(cps)
+			s.CoreRange = fmt.Sprintf("main Meteora DLMM pools of the Core tokens (up to %d per token, reserve >= $%.0f), history from %s", o.CorePerToken, o.CoreMinReserveUSD, o.CoreFrom.Format(time.DateOnly))
+			o.Log("sample: %d Core pools added", len(cps))
 		}
 		s.RangeNote = fmt.Sprintf("pools created %d-%d days ago, any current state, full history from creation", o.CreatedMinDays, o.CreatedMaxDays)
 		s.PricedBuckets = []int{0, 1, 2, 3}
@@ -263,6 +295,7 @@ func (d *Deps) BuildSample(ctx context.Context, termHours float64, o SampleOptio
 		sp       SamplePool
 		ws       []pricing.CohortWindow
 		sw       []pricing.StateWindow
+		refs     []string
 		excluded string
 		err      error
 	}
@@ -283,8 +316,12 @@ func (d *Deps) BuildSample(ctx context.Context, termHours float64, o SampleOptio
 				if cat := cats[mint]; cat != "" {
 					r.excluded = p.Address + " " + p.Name + " (" + cat + ")"
 				} else {
-					r.sp, r.ws, r.sw, r.err = d.poolHistory(ctx, p, side, termHours, spec, now, core[mint])
-					r.sp.Core, r.sp.Extra = core[mint], extraSet[p.Address]
+					var notBefore int64
+					if coreSet[p.Address] {
+						notBefore = o.CoreFrom.Unix()
+					}
+					r.sp, r.ws, r.sw, r.refs, r.err = d.poolHistory(ctx, p, side, mint, termHours, spec, now, core[mint], notBefore)
+					r.sp.Core, r.sp.Extra, r.sp.CoreSamp = core[mint], extraSet[p.Address], coreSet[p.Address]
 				}
 				res[i] = r
 				mu.Lock()
@@ -314,6 +351,12 @@ func (d *Deps) BuildSample(ctx context.Context, termHours float64, o SampleOptio
 			continue
 		}
 		s.Pools = append(s.Pools, r.sp)
+		if len(r.refs) > 0 {
+			if s.RefPools == nil {
+				s.RefPools = map[string][]string{}
+			}
+			s.RefPools[r.sp.Address] = r.refs
+		}
 		s.Windows = append(s.Windows, r.ws...)
 		s.StateWindows = append(s.StateWindows, r.sw...)
 	}
@@ -324,12 +367,12 @@ func (d *Deps) BuildSample(ctx context.Context, termHours float64, o SampleOptio
 // poolHistory finds the hours the pool was eligible from its hourly candles
 // (trailing 24h volume and age at that hour, data before it only), then
 // fetches minute candles only around those hours and builds the windows.
-func (d *Deps) poolHistory(ctx context.Context, p coingecko.Pool, side string, termHours float64, spec pricing.WindowSpec, now time.Time, core bool) (SamplePool, []pricing.CohortWindow, []pricing.StateWindow, error) {
+func (d *Deps) poolHistory(ctx context.Context, p coingecko.Pool, side, mint string, termHours float64, spec pricing.WindowSpec, now time.Time, core bool, notBefore int64) (SamplePool, []pricing.CohortWindow, []pricing.StateWindow, []string, error) {
 	sp := SamplePool{Address: p.Address, Name: p.Name, CreatedAt: p.PoolCreatedAt}
 	created := p.PoolCreatedAt.Unix()
-	hc, err := d.hourHistory(ctx, p.Address, side, created)
+	hc, err := d.hourHistory(ctx, p.Address, side, max(created, notBefore))
 	if err != nil {
-		return sp, nil, nil, fmt.Errorf("hour candles %s: %w", p.Address, err)
+		return sp, nil, nil, nil, fmt.Errorf("hour candles %s: %w", p.Address, err)
 	}
 	// Trailing 24h volume at each hour start, from bars strictly before it.
 	vol := map[int64]float64{}
@@ -342,7 +385,7 @@ func (d *Deps) poolHistory(ctx context.Context, p coingecko.Pool, side string, t
 	for h := start; h <= now.Unix(); h += 3600 {
 		sum += vol[h-3600]
 		sum -= vol[h-3600-86_400]
-		if h-created >= spec.MinAgeSec && sum >= spec.MinVol24h {
+		if h-created >= spec.MinAgeSec && sum >= spec.MinVol24h && (notBefore == 0 || h >= notBefore+86_400+3600) {
 			if first < 0 {
 				first = h
 			}
@@ -350,7 +393,7 @@ func (d *Deps) poolHistory(ctx context.Context, p coingecko.Pool, side string, t
 		}
 	}
 	if first < 0 {
-		return sp, nil, nil, nil // never eligible: no window, still in the sample
+		return sp, nil, nil, nil, nil // never eligible: no window, still in the sample
 	}
 	sp.EverElig = true
 	from := first - 86_400 - 3600
@@ -363,7 +406,11 @@ func (d *Deps) poolHistory(ctx context.Context, p coingecko.Pool, side string, t
 	}
 	cs, _, err := d.CG.MinuteCandles(ctx, p.Address, side, from, to)
 	if err != nil {
-		return sp, nil, nil, fmt.Errorf("minute candles %s: %w", p.Address, err)
+		return sp, nil, nil, nil, fmt.Errorf("minute candles %s: %w", p.Address, err)
+	}
+	settle, refs, err := d.settleSeries(ctx, p.Address, mint, from, to)
+	if err != nil {
+		return sp, nil, nil, nil, err
 	}
 	s := pricing.NewSeries(toPricing(cs), from, to)
 	spec.CreatedAt = created
@@ -376,9 +423,9 @@ func (d *Deps) poolHistory(ctx context.Context, p coingecko.Pool, side string, t
 		out = append(out, pricing.CohortWindow{Window: w, Pool: p.Address})
 	}
 	sp.Windows = len(ws)
-	sw := pricing.StateWindows(s, spec, p.Address, core)
+	sw := pricing.StateWindows(s, spec, p.Address, core, settle, d.Params.DeadNoPriceSec)
 	sp.StateWins = len(sw)
-	return sp, out, sw, nil
+	return sp, out, sw, refs, nil
 }
 
 // hourHistory pages hourly candles back to the pool's creation.

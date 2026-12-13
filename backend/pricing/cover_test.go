@@ -198,7 +198,7 @@ func TestStateWindows(t *testing.T) {
 	s := NewSeries(cs, 0, end)
 	spec := WindowSpec{StepSec: 900, TWAPMinutes: 15, DeadAfter: 86400, CreatedAt: created,
 		MinAgeSec: 6 * 3600, MinHistSec: 6 * 3600, MinVol24h: 100_000}
-	ws := StateWindows(s, spec, "P", true)
+	ws := StateWindows(s, spec, "P", true, nil, 3600)
 	if len(ws) == 0 {
 		t.Fatal("no windows")
 	}
@@ -211,8 +211,10 @@ func TestStateWindows(t *testing.T) {
 			if o := w.Out[0]; !o.OK || math.Abs(o.Ratio-1) > 0.01 {
 				t.Errorf("flat 1h: %+v", o)
 			}
-			if o := w.Out[3]; !o.OK || !o.Dead {
-				t.Errorf("24h ending when trading stops must be dead: %+v", o)
+			// Token-level rule: the last trade is inside the 60 minutes
+			// before the end, so this window is alive at the dropped price.
+			if o := w.Out[3]; !o.OK || o.Dead || math.Abs(o.Ratio-0.5) > 0.01 {
+				t.Errorf("24h ending as trading stops is not dead: %+v", o)
 			}
 		}
 		if w.Start == 2*86400-7*3600 {
@@ -234,5 +236,32 @@ func TestStateWindows(t *testing.T) {
 	}
 	if !sawDead {
 		t.Error("no dead outcome although trading stops for 2 days")
+	}
+}
+
+func TestSettleOutcomeTokenLevel(t *testing.T) {
+	// The pool stops trading at minute 120; the token's reference pool keeps
+	// trading at a flat price. The token is not dead: settle on the reference.
+	var own, ref []Candle
+	for m := int64(0); m < 600; m++ {
+		if m < 120 {
+			own = append(own, Candle{TS: m * 60, Close: 2, Volume: 10})
+		}
+		ref = append(ref, Candle{TS: m * 60, Close: 1, Volume: 10})
+	}
+	so, sr := NewSeries(own, 0, 600*60), NewSeries(ref, 0, 600*60)
+	o := SettleOutcome([]Series{sr, so}, 60*60, 400*60, 15, 3600)
+	if !o.OK || o.Dead || o.Ratio != 1 || o.Src != 0 {
+		t.Fatalf("ref alive: %+v", o)
+	}
+	// No reference: the own pool alone has been silent for over 60 minutes.
+	o = SettleOutcome([]Series{so}, 60*60, 400*60, 15, 3600)
+	if !o.OK || !o.Dead {
+		t.Fatalf("own silent: %+v", o)
+	}
+	// Own pool traded within the last 60 minutes: alive, ratio from itself.
+	o = SettleOutcome([]Series{so}, 30*60, 150*60, 15, 3600)
+	if !o.OK || o.Dead || o.Ratio != 1 || o.Src != -1 {
+		t.Fatalf("own recent: %+v", o)
 	}
 }
