@@ -1,108 +1,113 @@
-//! Safliq: liquidation cover for perp traders.
+//! Safliq: Predict + LP + Cover on Meteora DLMM (SPEC 8).
 //!
-//! A trader buys "cover" that pays `coverage` USDC if the SOL price touches
-//! `strike` before `expires_at`. An LP vault takes the other side of every
-//! cover: it collects premiums and pays claims. Every cover is fully
-//! collateralised: buying it locks `coverage` inside the vault, so a claim can
-//! never go unpaid.
+//! - **Predict:** parimutuel 15-minute price-range rounds. Losing stakes go
+//!   80% to the winners pro rata and 20% to the vault's rake balance.
+//! - **Cover:** proportional cover on a DLMM position. At expiry the vault
+//!   pays `coverage * (1e6 - v(P)) / 1e6`, where `coverage = c * V0` is fully
+//!   locked at purchase and `v` is the quoter-signed 16-point value curve.
+//! - **Vault:** underwriter capital (shares priced on NAV = balance minus the
+//!   rake balance), premiums (90%) and the Predict rake.
 //!
-//! Prices are fixed-point with 6 decimals (`$182.50` = `182_500_000`), the
-//! same as USDC amounts.
+//! Pricing is off-chain (backend `pricing` package); the quoter co-signs every
+//! cover. Prices are `u64` USD per whole token scaled by 1e12; money is tUSDC
+//! with 6 decimals.
 
 use anchor_lang::prelude::*;
 use anchor_spl::associated_token::AssociatedToken;
 use anchor_spl::token::{self, Burn, Mint, MintTo, Token, TokenAccount, Transfer};
 
-pub mod pricing;
-pub mod pyth;
+pub mod math;
 
 declare_id!("a7RDWmv8KM4GisHxPc24jpjnZKsneNLUoS9HKAj8gFs");
 
 pub const USDC_DECIMALS: u8 = 6;
-/// A price older than this cannot be used to buy or settle cover.
-pub const MAX_PRICE_AGE_SECS: i64 = 120;
-pub const MIN_DURATION_SECS: i64 = 60 * 60;
-pub const MAX_DURATION_SECS: i64 = 7 * 24 * 60 * 60;
-pub const MIN_COVERAGE: u64 = 1_000_000; // 1 USDC
-pub const FAUCET_MAX: u64 = 10_000 * 1_000_000; // 10k test USDC per call
+pub const USDC: u64 = 1_000_000;
+pub const PRICE_SCALE: u64 = 1_000_000_000_000;
+pub const FAUCET_MAX: u64 = 10_000 * USDC;
 
-pub const DIRECTION_BELOW: u8 = 0; // protects a long: pays if price falls to strike
-pub const DIRECTION_ABOVE: u8 = 1; // protects a short: pays if price rises to strike
+/// Meteora DLMM program (same id on mainnet and devnet).
+pub const DLMM_PROGRAM: Pubkey = pubkey!("LBUZKhRxPF3XUpBCjp4YzTKgLccjZhTSDM9YuVaPwxo");
+/// PositionV2 account discriminator and field offsets (SPEC 17, read from the
+/// IDL of @meteora-ag/dlmm 1.9.14: bytemuck, lb_pair @8, owner @40).
+pub const POSITION_V2_DISC: [u8; 8] = [117, 176, 212, 199, 245, 180, 133, 182];
+pub const POSITION_LB_PAIR_OFFSET: usize = 8;
+pub const POSITION_OWNER_OFFSET: usize = 40;
+
+pub const EXPIRY_GRID: i64 = 300;
+pub const ROUND_GRID: i64 = 900;
+pub const ROUND_PHASE: i64 = 900; // stakes for 15 minutes, then a 15-minute measurement window
+pub const ROUND_VOID_AFTER: i64 = 3600; // no price within 1 hour after close: void
+pub const MIN_BET: u64 = USDC;
+pub const RANGES: usize = 8;
+pub const EDGES: usize = 7;
+
+pub const MIN_C_BPS: u16 = 100;
+pub const MAX_C_BPS: u16 = 3_000;
+pub const APP_FEE_BPS: u64 = 1_000; // 10% of the premium to the treasury
+pub const MAX_LOCK_BPS: u64 = 3_000; // locked <= 30% of NAV
+
+pub const TIER_NEW: u8 = 0;
+pub const TIER_EMERGING: u8 = 1;
+pub const TIER_ESTABLISHED: u8 = 2;
+pub const TIER_CORE: u8 = 3;
+/// Maximum tenor per tier (SPEC 6.1): New 1h, Emerging 6h, Established 12h,
+/// Core 24h (trial; 12h unless validation passed at 24h). The validated tenor
+/// is set per market and can only be at or below this.
+pub const TIER_MAX_TENOR: [u32; 4] = [3_600, 21_600, 43_200, 86_400];
+pub const TENORS: [u32; 4] = [3_600, 21_600, 43_200, 86_400];
+/// Demo-mode term on the flagged replay market only (SPEC 12).
+pub const REPLAY_TENOR: u32 = 600;
 
 pub const STATUS_ACTIVE: u8 = 0;
 pub const STATUS_PAID: u8 = 1;
 pub const STATUS_EXPIRED: u8 = 2;
+pub const STATUS_VOID: u8 = 3;
+
+pub const ROUND_OPEN: u8 = 0;
+pub const ROUND_SETTLED: u8 = 1;
+pub const ROUND_NO_WINNER: u8 = 2;
+pub const ROUND_VOID: u8 = 3;
 
 #[program]
 pub mod safliq {
     use super::*;
 
-    pub fn initialize(
-        ctx: Context<Initialize>,
-        oracle_authority: Pubkey,
-        fee_bps: u16,
-        sigma_bps: u16,
-        max_util_bps: u16,
-    ) -> Result<()> {
-        validate_params(fee_bps, sigma_bps, max_util_bps)?;
-        let config = &mut ctx.accounts.config;
-        config.admin = ctx.accounts.admin.key();
-        config.oracle_authority = oracle_authority;
-        config.usdc_mint = ctx.accounts.usdc_mint.key();
-        config.share_mint = ctx.accounts.share_mint.key();
-        config.vault = ctx.accounts.vault.key();
-        config.fee_bps = fee_bps;
-        config.sigma_bps = sigma_bps;
-        config.max_util_bps = max_util_bps;
-        config.price = 0;
-        config.price_updated_at = 0;
-        config.total_locked = 0;
-        config.platform_fees = 0;
-        config.cover_count = 0;
-        config.bump = ctx.bumps.config;
-        config.vault_bump = ctx.bumps.vault;
-        config.usdc_mint_bump = ctx.bumps.usdc_mint;
-        config.share_mint_bump = ctx.bumps.share_mint;
+    pub fn initialize(ctx: Context<Initialize>, oracle: Pubkey, quoter: Pubkey, bot: Pubkey, per_market_cap_bps: u16) -> Result<()> {
+        require!(per_market_cap_bps > 0 && per_market_cap_bps as u64 <= MAX_LOCK_BPS, SafliqError::InvalidParams);
+        let v = &mut ctx.accounts.vault_state;
+        v.admin = ctx.accounts.admin.key();
+        v.oracle = oracle;
+        v.quoter = quoter;
+        v.bot = bot;
+        v.usdc_mint = ctx.accounts.usdc_mint.key();
+        v.share_mint = ctx.accounts.share_mint.key();
+        v.vault = ctx.accounts.vault.key();
+        v.escrow = ctx.accounts.escrow.key();
+        v.treasury = ctx.accounts.treasury.key();
+        v.per_market_cap_bps = per_market_cap_bps;
+        v.bump = ctx.bumps.vault_state;
         Ok(())
     }
 
-    pub fn set_params(
-        ctx: Context<AdminOnly>,
-        oracle_authority: Pubkey,
-        fee_bps: u16,
-        sigma_bps: u16,
-        max_util_bps: u16,
-    ) -> Result<()> {
-        validate_params(fee_bps, sigma_bps, max_util_bps)?;
-        let config = &mut ctx.accounts.config;
-        config.oracle_authority = oracle_authority;
-        config.fee_bps = fee_bps;
-        config.sigma_bps = sigma_bps;
-        config.max_util_bps = max_util_bps;
+    pub fn set_roles(ctx: Context<AdminVault>, oracle: Pubkey, quoter: Pubkey, bot: Pubkey) -> Result<()> {
+        let v = &mut ctx.accounts.vault_state;
+        v.oracle = oracle;
+        v.quoter = quoter;
+        v.bot = bot;
         Ok(())
     }
 
-    /// Called by the off-chain oracle pusher with the latest SOL/USD price.
-    pub fn update_price(ctx: Context<UpdatePrice>, price: u64) -> Result<()> {
-        require!(price > 0, SafliqError::InvalidPrice);
-        let config = &mut ctx.accounts.config;
-        config.price = price;
-        config.price_updated_at = Clock::get()?.unix_timestamp;
-        emit!(PriceUpdated { price, at: config.price_updated_at });
-        Ok(())
-    }
-
-    /// Mints test USDC so anyone can try the app on devnet.
+    /// Mints test USDC on devnet.
     pub fn faucet(ctx: Context<Faucet>, amount: u64) -> Result<()> {
         require!(amount > 0 && amount <= FAUCET_MAX, SafliqError::InvalidAmount);
-        let seeds: &[&[u8]] = &[b"config", &[ctx.accounts.config.bump]];
+        let seeds: &[&[u8]] = &[b"vault_state", &[ctx.accounts.vault_state.bump]];
         token::mint_to(
             CpiContext::new_with_signer(
                 ctx.accounts.token_program.key(),
                 MintTo {
                     mint: ctx.accounts.usdc_mint.to_account_info(),
                     to: ctx.accounts.user_usdc.to_account_info(),
-                    authority: ctx.accounts.config.to_account_info(),
+                    authority: ctx.accounts.vault_state.to_account_info(),
                 },
                 &[seeds],
             ),
@@ -110,18 +115,13 @@ pub mod safliq {
         )
     }
 
-    /// LP deposits USDC into the vault and receives vault shares.
+    /// Underwriter deposit, priced on NAV (balance minus the rake balance).
     pub fn deposit(ctx: Context<Deposit>, amount: u64) -> Result<()> {
         require!(amount > 0, SafliqError::InvalidAmount);
-        let nav = net_assets(&ctx.accounts.config, ctx.accounts.vault.amount);
+        let nav = nav(&ctx.accounts.vault_state, ctx.accounts.vault.amount)?;
         let supply = ctx.accounts.share_mint.supply;
-        let shares = if supply == 0 || nav == 0 {
-            amount
-        } else {
-            mul_div(amount, supply, nav)?
-        };
+        let shares = if supply == 0 || nav == 0 { amount } else { math::mul_div(amount, supply, nav).ok_or(SafliqError::MathOverflow)? };
         require!(shares > 0, SafliqError::InvalidAmount);
-
         token::transfer(
             CpiContext::new(
                 ctx.accounts.token_program.key(),
@@ -133,14 +133,14 @@ pub mod safliq {
             ),
             amount,
         )?;
-        let seeds: &[&[u8]] = &[b"config", &[ctx.accounts.config.bump]];
+        let seeds: &[&[u8]] = &[b"vault_state", &[ctx.accounts.vault_state.bump]];
         token::mint_to(
             CpiContext::new_with_signer(
                 ctx.accounts.token_program.key(),
                 MintTo {
                     mint: ctx.accounts.share_mint.to_account_info(),
                     to: ctx.accounts.user_shares.to_account_info(),
-                    authority: ctx.accounts.config.to_account_info(),
+                    authority: ctx.accounts.vault_state.to_account_info(),
                 },
                 &[seeds],
             ),
@@ -150,19 +150,15 @@ pub mod safliq {
         Ok(())
     }
 
-    /// LP burns shares for USDC. Funds locked for active covers cannot leave.
+    /// Underwriter withdrawal. Only unlocked NAV can leave.
     pub fn withdraw(ctx: Context<Withdraw>, shares: u64) -> Result<()> {
         require!(shares > 0, SafliqError::InvalidAmount);
-        let config = &ctx.accounts.config;
-        let nav = net_assets(config, ctx.accounts.vault.amount);
+        let v = &ctx.accounts.vault_state;
+        let nav = nav(v, ctx.accounts.vault.amount)?;
         let supply = ctx.accounts.share_mint.supply;
         require!(supply > 0, SafliqError::InvalidAmount);
-        let amount = mul_div(shares, nav, supply)?;
-        require!(
-            nav.checked_sub(amount).ok_or(SafliqError::MathOverflow)? >= config.total_locked,
-            SafliqError::FundsLocked
-        );
-
+        let amount = math::mul_div(shares, nav, supply).ok_or(SafliqError::MathOverflow)?;
+        require!(nav.checked_sub(amount).ok_or(SafliqError::MathOverflow)? >= v.locked, SafliqError::FundsLocked);
         token::burn(
             CpiContext::new(
                 ctx.accounts.token_program.key(),
@@ -174,14 +170,14 @@ pub mod safliq {
             ),
             shares,
         )?;
-        let seeds: &[&[u8]] = &[b"config", &[config.bump]];
+        let seeds: &[&[u8]] = &[b"vault_state", &[v.bump]];
         token::transfer(
             CpiContext::new_with_signer(
                 ctx.accounts.token_program.key(),
                 Transfer {
                     from: ctx.accounts.vault.to_account_info(),
                     to: ctx.accounts.user_usdc.to_account_info(),
-                    authority: ctx.accounts.config.to_account_info(),
+                    authority: ctx.accounts.vault_state.to_account_info(),
                 },
                 &[seeds],
             ),
@@ -191,54 +187,120 @@ pub mod safliq {
         Ok(())
     }
 
-    /// Trader buys cover. The premium is priced on-chain from the current
-    /// oracle price, the distance to the strike, the duration and how much of
-    /// the vault is already in use.
+    // ------------------------------------------------------------ markets
+
+    pub fn init_market(
+        ctx: Context<InitMarket>,
+        mainnet_pool: Pubkey,
+        lb_pair: Pubkey,
+        token_mint: Pubkey,
+        tier: u8,
+        max_tenor_secs: u32,
+        max_coverage: u64,
+        replay: bool,
+    ) -> Result<()> {
+        check_tier(tier, max_tenor_secs)?;
+        let m = &mut ctx.accounts.market;
+        m.mainnet_pool = mainnet_pool;
+        m.lb_pair = lb_pair;
+        m.token_mint = token_mint;
+        m.tier = tier;
+        m.max_tenor_secs = max_tenor_secs;
+        m.max_coverage = max_coverage;
+        m.replay = replay;
+        m.enabled = true;
+        m.bump = ctx.bumps.market;
+        Ok(())
+    }
+
+    /// Sets the tier and validated tenor (SPEC 6.8), the per-market coverage
+    /// cap (0 = none; $100 for tiers that passed on fewer than 10 pools) and
+    /// whether new cover is allowed.
+    pub fn set_market(ctx: Context<SetMarket>, tier: u8, max_tenor_secs: u32, max_coverage: u64, enabled: bool) -> Result<()> {
+        check_tier(tier, max_tenor_secs)?;
+        let m = &mut ctx.accounts.market;
+        m.tier = tier;
+        m.max_tenor_secs = max_tenor_secs;
+        m.max_coverage = max_coverage;
+        m.enabled = enabled;
+        Ok(())
+    }
+
+    /// Display price only (SPEC 8.4); never used for settlement.
+    pub fn update_price(ctx: Context<UpdatePrice>, price: u64) -> Result<()> {
+        require!(price > 0, SafliqError::InvalidPrice);
+        let m = &mut ctx.accounts.market;
+        m.last_price = price;
+        m.last_price_ts = Clock::get()?.unix_timestamp;
+        Ok(())
+    }
+
+    // -------------------------------------------------------------- cover
+
+    #[allow(clippy::too_many_arguments)]
     pub fn buy_cover(
         ctx: Context<BuyCover>,
-        strike: u64,
-        direction: u8,
-        coverage: u64,
-        duration_secs: i64,
-        max_premium: u64,
+        c_bps: u16,
+        tenor_secs: u32,
+        v0: u64,
+        v_curve: [u32; 16],
+        entry_price: u64,
+        expiry_ts: i64,
+        premium: u64,
+        subsidy: u64,
     ) -> Result<()> {
         let now = Clock::get()?.unix_timestamp;
-        let nav = net_assets(&ctx.accounts.config, ctx.accounts.vault.amount);
-        let config = &mut ctx.accounts.config;
-        require_fresh_price(config, now)?;
-        require!(coverage >= MIN_COVERAGE, SafliqError::InvalidAmount);
+        let nav = nav(&ctx.accounts.vault_state, ctx.accounts.vault.amount)?;
+        let v = &mut ctx.accounts.vault_state;
+        let m = &mut ctx.accounts.market;
+        // 1. quoter signature is enforced by the account constraint.
+        // 2.
+        require!(m.enabled, SafliqError::MarketDisabled);
+        // 3.
+        require!((MIN_C_BPS..=MAX_C_BPS).contains(&c_bps), SafliqError::InvalidCoverShare);
+        let tenor_ok = if m.replay && tenor_secs == REPLAY_TENOR {
+            true
+        } else {
+            TENORS.contains(&tenor_secs) && tenor_secs <= m.max_tenor_secs
+        };
+        require!(tenor_ok, SafliqError::TenorTooLong);
+        require!(expiry_ts % EXPIRY_GRID == 0, SafliqError::InvalidExpiry);
+        let target = now.checked_add(tenor_secs as i64).ok_or(SafliqError::MathOverflow)?;
+        require!((expiry_ts - target).abs() <= EXPIRY_GRID, SafliqError::InvalidExpiry);
+        require!(entry_price > 0 && v0 > 0, SafliqError::InvalidAmount);
+        // 4.
+        require!(math::curve_valid(&v_curve), SafliqError::InvalidCurve);
+        // 5.
+        check_position(&ctx.accounts.position, &m.lb_pair, &ctx.accounts.user.key())?;
+        // 6.
+        let coverage = math::mul_div(c_bps as u64, v0, 10_000).ok_or(SafliqError::MathOverflow)?;
+        require!(coverage > 0, SafliqError::InvalidAmount);
+        let new_locked = v.locked.checked_add(coverage).ok_or(SafliqError::MathOverflow)?;
+        let new_market = m.locked.checked_add(coverage).ok_or(SafliqError::MathOverflow)?;
+        // NAV after the purchase does not count this premium: conservative.
+        require!(new_locked <= math::mul_div(nav, MAX_LOCK_BPS, 10_000).ok_or(SafliqError::MathOverflow)?, SafliqError::VaultCapacity);
         require!(
-            (MIN_DURATION_SECS..=MAX_DURATION_SECS).contains(&duration_secs),
-            SafliqError::InvalidDuration
+            new_market <= math::mul_div(nav, v.per_market_cap_bps as u64, 10_000).ok_or(SafliqError::MathOverflow)?,
+            SafliqError::MarketCapacity
         );
-        let spot = config.price;
-        match direction {
-            DIRECTION_BELOW => require!(strike < spot && strike >= spot / 2, SafliqError::InvalidStrike),
-            DIRECTION_ABOVE => require!(strike > spot && strike <= spot.saturating_mul(2), SafliqError::InvalidStrike),
-            _ => return err!(SafliqError::InvalidDirection),
-        }
-
-        let new_locked = config.total_locked.checked_add(coverage).ok_or(SafliqError::MathOverflow)?;
-        let capacity = mul_div(nav, config.max_util_bps as u64, 10_000)?;
-        require!(new_locked <= capacity, SafliqError::VaultCapacity);
-
-        let util_bps = if nav == 0 { 10_000 } else { mul_div(config.total_locked, 10_000, nav)? };
-        let price_ppm = pricing::yes_price_ppm(spot, strike, duration_secs, config.sigma_bps, util_bps);
-        let premium = mul_div(coverage, price_ppm, 1_000_000)?;
+        require!(m.max_coverage == 0 || new_market <= m.max_coverage, SafliqError::MarketCapacity);
+        // 7.
+        require!(subsidy <= v.rake_balance, SafliqError::SubsidyTooLarge);
         require!(premium > 0, SafliqError::InvalidAmount);
-        require!(premium <= max_premium, SafliqError::SlippageExceeded);
-        // Platform fee is carved out of the premium the vault earns. Its rate
-        // depends on this wallet's lifetime cover volume before this purchase.
-        let stats = &mut ctx.accounts.trader_stats;
-        if stats.owner == Pubkey::default() {
-            stats.owner = ctx.accounts.user.key();
-            stats.bump = ctx.bumps.trader_stats;
-        }
-        let fee_bps = fee_bps_for_volume(config.fee_bps, stats.total_coverage);
-        let fee = mul_div(premium, fee_bps as u64, 10_000)?;
-        stats.total_coverage = stats.total_coverage.checked_add(coverage).ok_or(SafliqError::MathOverflow)?;
-        stats.covers_bought = stats.covers_bought.saturating_add(1);
 
+        let fee = math::mul_div(premium, APP_FEE_BPS, 10_000).ok_or(SafliqError::MathOverflow)?;
+        let to_vault = premium - fee;
+        token::transfer(
+            CpiContext::new(
+                ctx.accounts.token_program.key(),
+                Transfer {
+                    from: ctx.accounts.user_usdc.to_account_info(),
+                    to: ctx.accounts.treasury.to_account_info(),
+                    authority: ctx.accounts.user.to_account_info(),
+                },
+            ),
+            fee,
+        )?;
         token::transfer(
             CpiContext::new(
                 ctx.accounts.token_program.key(),
@@ -248,233 +310,367 @@ pub mod safliq {
                     authority: ctx.accounts.user.to_account_info(),
                 },
             ),
-            premium,
+            to_vault,
         )?;
+        // The subsidy moves from the rake balance into NAV: it pays part of
+        // the premium the vault earns (SPEC 8.3). Principal is never touched.
+        v.rake_balance -= subsidy;
+        v.subsidies_total = v.subsidies_total.checked_add(subsidy).ok_or(SafliqError::MathOverflow)?;
+        v.premiums_total = v.premiums_total.checked_add(to_vault).ok_or(SafliqError::MathOverflow)?;
+        v.fees_total = v.fees_total.checked_add(fee).ok_or(SafliqError::MathOverflow)?;
+        v.locked = new_locked;
+        m.locked = new_market;
+        let id = v.cover_count;
+        v.cover_count = id.checked_add(1).ok_or(SafliqError::MathOverflow)?;
 
-        let id = config.cover_count;
-        config.cover_count = id.checked_add(1).ok_or(SafliqError::MathOverflow)?;
-        config.total_locked = new_locked;
-        config.platform_fees = config.platform_fees.checked_add(fee).ok_or(SafliqError::MathOverflow)?;
-
-        let cover = &mut ctx.accounts.cover;
-        cover.id = id;
-        cover.owner = ctx.accounts.user.key();
-        cover.strike = strike;
-        cover.direction = direction;
-        cover.coverage = coverage;
-        cover.premium = premium;
-        cover.spot_at_purchase = spot;
-        cover.created_at = now;
-        cover.expires_at = now + duration_secs;
-        cover.status = STATUS_ACTIVE;
-        cover.bump = ctx.bumps.cover;
-
-        emit!(CoverBought {
-            id,
-            owner: cover.owner,
-            strike,
-            direction,
-            coverage,
-            premium,
-            platform_fee: fee,
-            fee_bps,
-            expires_at: cover.expires_at,
-        });
+        let c = &mut ctx.accounts.cover;
+        c.id = id;
+        c.owner = ctx.accounts.user.key();
+        c.market = m.key();
+        c.position = ctx.accounts.position.key();
+        c.entry_price = entry_price;
+        c.c_bps = c_bps;
+        c.v0 = v0;
+        c.coverage = coverage;
+        c.curve = v_curve;
+        c.premium = premium;
+        c.subsidy = subsidy;
+        c.tenor_secs = tenor_secs;
+        c.expiry_ts = expiry_ts;
+        c.created_at = now;
+        c.status = STATUS_ACTIVE;
+        c.payout = 0;
+        c.bump = ctx.bumps.cover;
+        emit!(CoverBought { id, owner: c.owner, market: c.market, coverage, premium, subsidy, fee, expiry_ts });
         Ok(())
     }
 
-    /// Pays out a cover whose strike has been touched. Anyone can call it;
-    /// the keeper bot calls it as soon as the oracle price crosses the strike.
+    /// Write-once settlement price for (market, expiry). `price = 0` marks a
+    /// token with no price anywhere for the last 60 minutes (SPEC 5.4).
+    pub fn post_settlement_price(ctx: Context<PostSettlementPrice>, expiry_ts: i64, price: u64) -> Result<()> {
+        let now = Clock::get()?.unix_timestamp;
+        require!(expiry_ts % EXPIRY_GRID == 0, SafliqError::InvalidExpiry);
+        require!(now >= expiry_ts, SafliqError::TooEarly);
+        let s = &mut ctx.accounts.settlement;
+        s.market = ctx.accounts.market.key();
+        s.expiry_ts = expiry_ts;
+        s.price = price;
+        s.posted_at = now;
+        s.bump = ctx.bumps.settlement;
+        Ok(())
+    }
+
+    /// Anyone. Pays the proportional payout from the stored curve.
     pub fn settle_cover(ctx: Context<SettleCover>) -> Result<()> {
-        let now = Clock::get()?.unix_timestamp;
-        let config = &mut ctx.accounts.config;
-        let cover = &mut ctx.accounts.cover;
-        require!(cover.status == STATUS_ACTIVE, SafliqError::CoverNotActive);
-        require!(now <= cover.expires_at, SafliqError::CoverExpired);
-        require_fresh_price(config, now)?;
-        require!(config.price_updated_at >= cover.created_at, SafliqError::StalePrice);
-        let touched = match cover.direction {
-            DIRECTION_BELOW => config.price <= cover.strike,
-            _ => config.price >= cover.strike,
+        let c = &mut ctx.accounts.cover;
+        require!(c.status == STATUS_ACTIVE, SafliqError::CoverNotActive);
+        let s = &ctx.accounts.settlement;
+        require!(s.expiry_ts == c.expiry_ts && s.market == c.market, SafliqError::WrongSettlement);
+        let v = &mut ctx.accounts.vault_state;
+        let m = &mut ctx.accounts.market;
+        let position_ok = check_position(&ctx.accounts.position, &m.lb_pair, &c.owner).is_ok();
+        let payout = if position_ok {
+            math::proportional_payout(&c.curve, c.coverage, c.entry_price, s.price).ok_or(SafliqError::MathOverflow)?
+        } else {
+            0
         };
-        require!(touched, SafliqError::StrikeNotTouched);
-
-        let seeds: &[&[u8]] = &[b"config", &[config.bump]];
-        token::transfer(
-            CpiContext::new_with_signer(
-                ctx.accounts.token_program.key(),
-                Transfer {
-                    from: ctx.accounts.vault.to_account_info(),
-                    to: ctx.accounts.owner_usdc.to_account_info(),
-                    authority: config.to_account_info(),
-                },
-                &[seeds],
-            ),
-            cover.coverage,
-        )?;
-        config.total_locked = config.total_locked.checked_sub(cover.coverage).ok_or(SafliqError::MathOverflow)?;
-        cover.status = STATUS_PAID;
-        emit!(CoverSettled { id: cover.id, owner: cover.owner, payout: cover.coverage, price: config.price });
-        Ok(())
-    }
-
-    /// Pays out a cover using Pyth's own SOL/USD account as the price, so the
-    /// payout does not depend on the keeper or on any RPC being honest: the
-    /// program checks the account owner, feed id, full verification,
-    /// freshness and confidence itself. Anyone can call it.
-    pub fn settle_cover_pyth(ctx: Context<SettleCoverPyth>) -> Result<()> {
-        let now = Clock::get()?.unix_timestamp;
-        let info = &ctx.accounts.price_update;
-        require_keys_eq!(*info.owner, pyth::RECEIVER_PROGRAM, SafliqError::InvalidPythAccount);
-        let p = pyth::parse_price_update(&info.try_borrow_data()?).map_err(|_| error!(SafliqError::InvalidPythAccount))?;
-
-        let config = &mut ctx.accounts.config;
-        let cover = &mut ctx.accounts.cover;
-        require!(cover.status == STATUS_ACTIVE, SafliqError::CoverNotActive);
-        require!(now <= cover.expires_at, SafliqError::CoverExpired);
-        require!(now - p.publish_time <= MAX_PRICE_AGE_SECS, SafliqError::StalePrice);
-        require!(
-            p.publish_time >= cover.created_at && p.publish_time <= cover.expires_at,
-            SafliqError::StalePrice
-        );
-        // Reject prices Pyth itself is unsure about (confidence wider than 2%).
-        require!(p.conf.saturating_mul(50) <= p.price, SafliqError::PriceUncertain);
-        let touched = match cover.direction {
-            DIRECTION_BELOW => p.price <= cover.strike,
-            _ => p.price >= cover.strike,
+        require!(payout <= c.coverage, SafliqError::MathOverflow);
+        if payout > 0 {
+            let seeds: &[&[u8]] = &[b"vault_state", &[v.bump]];
+            token::transfer(
+                CpiContext::new_with_signer(
+                    ctx.accounts.token_program.key(),
+                    Transfer {
+                        from: ctx.accounts.vault.to_account_info(),
+                        to: ctx.accounts.owner_usdc.to_account_info(),
+                        authority: v.to_account_info(),
+                    },
+                    &[seeds],
+                ),
+                payout,
+            )?;
+        }
+        v.locked = v.locked.checked_sub(c.coverage).ok_or(SafliqError::MathOverflow)?;
+        m.locked = m.locked.checked_sub(c.coverage).ok_or(SafliqError::MathOverflow)?;
+        v.payouts_total = v.payouts_total.checked_add(payout).ok_or(SafliqError::MathOverflow)?;
+        c.payout = payout;
+        c.status = if !position_ok {
+            STATUS_VOID
+        } else if payout > 0 {
+            STATUS_PAID
+        } else {
+            STATUS_EXPIRED
         };
-        require!(touched, SafliqError::StrikeNotTouched);
-
-        let seeds: &[&[u8]] = &[b"config", &[config.bump]];
-        token::transfer(
-            CpiContext::new_with_signer(
-                ctx.accounts.token_program.key(),
-                Transfer {
-                    from: ctx.accounts.vault.to_account_info(),
-                    to: ctx.accounts.owner_usdc.to_account_info(),
-                    authority: config.to_account_info(),
-                },
-                &[seeds],
-            ),
-            cover.coverage,
-        )?;
-        config.total_locked = config.total_locked.checked_sub(cover.coverage).ok_or(SafliqError::MathOverflow)?;
-        cover.status = STATUS_PAID;
-        emit!(CoverSettled { id: cover.id, owner: cover.owner, payout: cover.coverage, price: p.price });
+        emit!(CoverSettled { id: c.id, owner: c.owner, payout, price: s.price, status: c.status });
         Ok(())
     }
 
-    /// Releases the locked collateral of a cover that expired untouched.
-    /// The premium stays in the vault as LP profit.
-    pub fn expire_cover(ctx: Context<ExpireCover>) -> Result<()> {
+    /// Admin: moves part of the rake balance into NAV. Never touches locked
+    /// collateral (the rake is outside NAV; NAV only grows).
+    pub fn sweep_rake(ctx: Context<AdminVault>, amount: u64) -> Result<()> {
+        let v = &mut ctx.accounts.vault_state;
+        require!(amount <= v.rake_balance, SafliqError::InvalidAmount);
+        v.rake_balance -= amount;
+        Ok(())
+    }
+
+    // ------------------------------------------------------------ predict
+
+    /// Oracle: opens a round with its 7 ascending edges, fixed at open.
+    pub fn init_round(ctx: Context<InitRound>, token_mint: Pubkey, open_ts: i64, edges: [u64; 7]) -> Result<()> {
+        require!(open_ts % ROUND_GRID == 0, SafliqError::InvalidRound);
+        require!(edges.windows(2).all(|w| w[0] < w[1]) && edges[0] > 0, SafliqError::InvalidRound);
+        let r = &mut ctx.accounts.round;
+        r.token_mint = token_mint;
+        r.open_ts = open_ts;
+        r.lock_ts = open_ts + ROUND_PHASE;
+        r.close_ts = open_ts + 2 * ROUND_PHASE;
+        r.edges = edges;
+        r.status = ROUND_OPEN;
+        r.bump = ctx.bumps.round;
+        Ok(())
+    }
+
+    pub fn place_bet(ctx: Context<PlaceBet>, range: u8, amount: u64) -> Result<()> {
         let now = Clock::get()?.unix_timestamp;
-        let config = &mut ctx.accounts.config;
-        let cover = &mut ctx.accounts.cover;
-        require!(cover.status == STATUS_ACTIVE, SafliqError::CoverNotActive);
-        require!(now > cover.expires_at, SafliqError::CoverNotExpired);
-        config.total_locked = config.total_locked.checked_sub(cover.coverage).ok_or(SafliqError::MathOverflow)?;
-        cover.status = STATUS_EXPIRED;
-        emit!(CoverExpired { id: cover.id, owner: cover.owner });
-        Ok(())
-    }
-
-    /// Moves accrued platform fees out of the vault to the admin.
-    pub fn claim_fees(ctx: Context<ClaimFees>) -> Result<()> {
-        let config = &mut ctx.accounts.config;
-        let amount = config.platform_fees;
-        require!(amount > 0, SafliqError::InvalidAmount);
-        let seeds: &[&[u8]] = &[b"config", &[config.bump]];
+        let r = &mut ctx.accounts.round;
+        require!(r.status == ROUND_OPEN, SafliqError::RoundClosed);
+        require!(now >= r.open_ts && now < r.lock_ts, SafliqError::RoundClosed);
+        require!((range as usize) < RANGES, SafliqError::InvalidRange);
+        require!(amount >= MIN_BET, SafliqError::InvalidAmount);
         token::transfer(
-            CpiContext::new_with_signer(
+            CpiContext::new(
                 ctx.accounts.token_program.key(),
                 Transfer {
-                    from: ctx.accounts.vault.to_account_info(),
-                    to: ctx.accounts.admin_usdc.to_account_info(),
-                    authority: config.to_account_info(),
+                    from: ctx.accounts.user_usdc.to_account_info(),
+                    to: ctx.accounts.escrow.to_account_info(),
+                    authority: ctx.accounts.user.to_account_info(),
                 },
-                &[seeds],
             ),
             amount,
         )?;
-        config.platform_fees = 0;
+        let b = &mut ctx.accounts.bet;
+        if b.amount == 0 {
+            b.owner = ctx.accounts.user.key();
+            b.round = r.key();
+            b.range = range;
+            b.bot = ctx.accounts.user.key() == ctx.accounts.vault_state.bot;
+            b.bump = ctx.bumps.bet;
+            r.counts[range as usize] = r.counts[range as usize].checked_add(1).ok_or(SafliqError::MathOverflow)?;
+        }
+        b.amount = b.amount.checked_add(amount).ok_or(SafliqError::MathOverflow)?;
+        r.totals[range as usize] = r.totals[range as usize].checked_add(amount).ok_or(SafliqError::MathOverflow)?;
+        let v = &mut ctx.accounts.vault_state;
+        v.escrow_owed = v.escrow_owed.checked_add(amount).ok_or(SafliqError::MathOverflow)?;
+        emit!(BetPlaced { round: r.key(), owner: b.owner, range, amount, bot: b.bot });
+        Ok(())
+    }
+
+    /// Oracle: the round's 5-minute TWAP, once, at or after close.
+    pub fn post_round_price(ctx: Context<PostRoundPrice>, price: u64) -> Result<()> {
+        let now = Clock::get()?.unix_timestamp;
+        let r = &mut ctx.accounts.round;
+        require!(r.status == ROUND_OPEN && r.price_posted_at == 0, SafliqError::AlreadyPosted);
+        require!(now >= r.close_ts, SafliqError::TooEarly);
+        require!(now < r.close_ts + ROUND_VOID_AFTER, SafliqError::RoundVoid);
+        require!(price > 0, SafliqError::InvalidPrice);
+        r.price = price;
+        r.price_posted_at = now;
+        Ok(())
+    }
+
+    /// Anyone. Finds the winning range and moves floor(0.2 L) to the rake
+    /// balance, or marks NoWinner; without a price 1 hour after close, Void.
+    pub fn settle_round(ctx: Context<SettleRound>) -> Result<()> {
+        let now = Clock::get()?.unix_timestamp;
+        let r = &mut ctx.accounts.round;
+        require!(r.status == ROUND_OPEN, SafliqError::AlreadySettled);
+        if r.price_posted_at == 0 {
+            require!(now >= r.close_ts + ROUND_VOID_AFTER, SafliqError::TooEarly);
+            r.status = ROUND_VOID;
+            emit!(RoundSettled { round: r.key(), status: r.status, winner: 0, rake: 0 });
+            return Ok(());
+        }
+        let winner = range_of(&r.edges, r.price);
+        r.winner = winner;
+        let total = r.totals.iter().try_fold(0u64, |a, x| a.checked_add(*x)).ok_or(SafliqError::MathOverflow)?;
+        let w = r.totals[winner as usize];
+        if w == 0 {
+            r.status = ROUND_NO_WINNER;
+            emit!(RoundSettled { round: r.key(), status: r.status, winner, rake: 0 });
+            return Ok(());
+        }
+        let losing = total - w;
+        let rake = math::rake_at_settle(losing);
+        r.losing = losing;
+        r.winning = w;
+        r.rake = rake;
+        r.status = ROUND_SETTLED;
+        let v = &mut ctx.accounts.vault_state;
+        if rake > 0 {
+            move_escrow_to_vault(&ctx.accounts.escrow, &ctx.accounts.vault, v, &ctx.accounts.token_program, rake)?;
+        }
+        v.escrow_owed = v.escrow_owed.checked_sub(rake).ok_or(SafliqError::MathOverflow)?;
+        v.rake_balance = v.rake_balance.checked_add(rake).ok_or(SafliqError::MathOverflow)?;
+        v.rake_total = v.rake_total.checked_add(rake).ok_or(SafliqError::MathOverflow)?;
+        r.owed = total - rake;
+        emit!(RoundSettled { round: r.key(), status: r.status, winner, rake });
+        Ok(())
+    }
+
+    /// Bettor: a winning bet gets stake + floor(0.8 L stake / W); NoWinner
+    /// and Void rounds refund the stake. The last winning claim moves the
+    /// rounding dust to the rake balance.
+    pub fn claim(ctx: Context<Claim>) -> Result<()> {
+        let r = &mut ctx.accounts.round;
+        let b = &mut ctx.accounts.bet;
+        require!(!b.claimed, SafliqError::AlreadyClaimed);
+        let payout = match r.status {
+            ROUND_SETTLED => {
+                require!(b.range == r.winner, SafliqError::NothingToClaim);
+                b.amount.checked_add(math::winner_share(r.losing, b.amount, r.winning).ok_or(SafliqError::MathOverflow)?).ok_or(SafliqError::MathOverflow)?
+            }
+            ROUND_NO_WINNER | ROUND_VOID => b.amount,
+            _ => return err!(SafliqError::NotSettled),
+        };
+        b.claimed = true;
+        let v = &mut ctx.accounts.vault_state;
+        let seeds: &[&[u8]] = &[b"vault_state", &[v.bump]];
+        token::transfer(
+            CpiContext::new_with_signer(
+                ctx.accounts.token_program.key(),
+                Transfer {
+                    from: ctx.accounts.escrow.to_account_info(),
+                    to: ctx.accounts.owner_usdc.to_account_info(),
+                    authority: v.to_account_info(),
+                },
+                &[seeds],
+            ),
+            payout,
+        )?;
+        v.escrow_owed = v.escrow_owed.checked_sub(payout).ok_or(SafliqError::MathOverflow)?;
+        r.paid = r.paid.checked_add(payout).ok_or(SafliqError::MathOverflow)?;
+        r.claims = r.claims.checked_add(1).ok_or(SafliqError::MathOverflow)?;
+        if r.status == ROUND_SETTLED && r.claims == r.counts[r.winner as usize] {
+            let dust = r.owed.checked_sub(r.paid).ok_or(SafliqError::MathOverflow)?;
+            if dust > 0 {
+                move_escrow_to_vault(&ctx.accounts.escrow, &ctx.accounts.vault, v, &ctx.accounts.token_program, dust)?;
+                v.escrow_owed = v.escrow_owed.checked_sub(dust).ok_or(SafliqError::MathOverflow)?;
+                v.rake_balance = v.rake_balance.checked_add(dust).ok_or(SafliqError::MathOverflow)?;
+                v.rake_total = v.rake_total.checked_add(dust).ok_or(SafliqError::MathOverflow)?;
+                r.rake = r.rake.checked_add(dust).ok_or(SafliqError::MathOverflow)?;
+                r.paid = r.owed;
+            }
+        }
+        emit!(Claimed { round: r.key(), owner: b.owner, payout });
         Ok(())
     }
 }
 
-/// Volume tiers for the platform fee, as a share of `config.fee_bps`:
-/// under $10k lifetime cover pays the full rate, $10k–$100k pays 75% of it,
-/// $100k and above pays 50%. With `fee_bps = 1000` that is 10% / 7.5% / 5%.
-pub const FEE_TIER_1_VOLUME: u64 = 10_000 * 1_000_000;
-pub const FEE_TIER_2_VOLUME: u64 = 100_000 * 1_000_000;
-
-pub fn fee_bps_for_volume(max_fee_bps: u16, lifetime_coverage: u64) -> u16 {
-    if lifetime_coverage >= FEE_TIER_2_VOLUME {
-        max_fee_bps / 2
-    } else if lifetime_coverage >= FEE_TIER_1_VOLUME {
-        (max_fee_bps as u32 * 3 / 4) as u16
-    } else {
-        max_fee_bps
-    }
+/// Range index of a price: 0 below edge 0, i for edge[i-1] <= P < edge[i],
+/// 7 at or above edge 6 (a lower edge is inclusive).
+pub fn range_of(edges: &[u64; EDGES], price: u64) -> u8 {
+    edges.iter().take_while(|e| price >= **e).count() as u8
 }
 
-fn validate_params(fee_bps: u16, sigma_bps: u16, max_util_bps: u16) -> Result<()> {
-    require!(fee_bps <= 5_000, SafliqError::InvalidParams);
-    require!(sigma_bps > 0 && sigma_bps <= 5_000, SafliqError::InvalidParams);
-    require!(max_util_bps > 0 && max_util_bps <= 10_000, SafliqError::InvalidParams);
+fn check_tier(tier: u8, max_tenor_secs: u32) -> Result<()> {
+    require!((tier as usize) < TIER_MAX_TENOR.len(), SafliqError::InvalidParams);
+    require!(max_tenor_secs == 0 || TENORS.contains(&max_tenor_secs), SafliqError::InvalidParams);
+    require!(max_tenor_secs <= TIER_MAX_TENOR[tier as usize], SafliqError::TenorTooLong);
     Ok(())
 }
 
-fn require_fresh_price(config: &Config, now: i64) -> Result<()> {
-    require!(config.price > 0, SafliqError::StalePrice);
-    require!(now - config.price_updated_at <= MAX_PRICE_AGE_SECS, SafliqError::StalePrice);
+/// The position must be a live DLMM PositionV2 on the market's pool, owned
+/// by `owner`.
+fn check_position(info: &UncheckedAccount, lb_pair: &Pubkey, owner: &Pubkey) -> Result<()> {
+    require_keys_eq!(*info.owner, DLMM_PROGRAM, SafliqError::InvalidPosition);
+    let data = info.try_borrow_data()?;
+    require!(data.len() >= POSITION_OWNER_OFFSET + 32, SafliqError::InvalidPosition);
+    require!(data[..8] == POSITION_V2_DISC, SafliqError::InvalidPosition);
+    require!(&data[POSITION_LB_PAIR_OFFSET..POSITION_LB_PAIR_OFFSET + 32] == lb_pair.as_ref(), SafliqError::InvalidPosition);
+    require!(&data[POSITION_OWNER_OFFSET..POSITION_OWNER_OFFSET + 32] == owner.as_ref(), SafliqError::InvalidPosition);
     Ok(())
 }
 
-/// Vault assets that belong to LPs: the token balance minus fees owed to the
-/// platform. Locked collateral is still part of NAV until it is paid out.
-fn net_assets(config: &Config, vault_balance: u64) -> u64 {
-    vault_balance.saturating_sub(config.platform_fees)
+/// NAV = vault balance minus the rake balance (SPEC 8.3).
+fn nav(v: &VaultState, balance: u64) -> Result<u64> {
+    balance.checked_sub(v.rake_balance).ok_or_else(|| error!(SafliqError::MathOverflow))
 }
 
-fn mul_div(a: u64, b: u64, c: u64) -> Result<u64> {
-    require!(c > 0, SafliqError::MathOverflow);
-    let v = (a as u128) * (b as u128) / (c as u128);
-    u64::try_from(v).map_err(|_| error!(SafliqError::MathOverflow))
+fn move_escrow_to_vault<'info>(
+    escrow: &Account<'info, TokenAccount>,
+    vault: &Account<'info, TokenAccount>,
+    v: &Account<'info, VaultState>,
+    tp: &Program<'info, Token>,
+    amount: u64,
+) -> Result<()> {
+    let seeds: &[&[u8]] = &[b"vault_state", &[v.bump]];
+    token::transfer(
+        CpiContext::new_with_signer(
+            tp.key(),
+            Transfer { from: escrow.to_account_info(), to: vault.to_account_info(), authority: v.to_account_info() },
+            &[seeds],
+        ),
+        amount,
+    )
 }
 
 // ---------------------------------------------------------------- accounts
 
 #[account]
 #[derive(InitSpace)]
-pub struct Config {
+pub struct VaultState {
     pub admin: Pubkey,
-    pub oracle_authority: Pubkey,
+    pub oracle: Pubkey,
+    pub quoter: Pubkey,
+    pub bot: Pubkey,
     pub usdc_mint: Pubkey,
     pub share_mint: Pubkey,
     pub vault: Pubkey,
-    pub fee_bps: u16,
-    /// Daily SOL volatility used for pricing, in bps (450 = 4.5%).
-    pub sigma_bps: u16,
-    /// Max share of NAV that can be locked for active covers, in bps.
-    pub max_util_bps: u16,
-    pub price: u64,
-    pub price_updated_at: i64,
-    pub total_locked: u64,
-    pub platform_fees: u64,
+    pub escrow: Pubkey,
+    pub treasury: Pubkey,
+    pub per_market_cap_bps: u16,
+    /// Sum of `coverage` over Active covers.
+    pub locked: u64,
+    /// Predict rake and dust, outside NAV; subsidies draw only on this.
+    pub rake_balance: u64,
+    /// What the Predict escrow owes: open stakes plus unclaimed payouts.
+    pub escrow_owed: u64,
+    pub premiums_total: u64,
+    pub fees_total: u64,
+    pub rake_total: u64,
+    pub subsidies_total: u64,
+    pub payouts_total: u64,
     pub cover_count: u64,
     pub bump: u8,
-    pub vault_bump: u8,
-    pub usdc_mint_bump: u8,
-    pub share_mint_bump: u8,
 }
 
-/// Lifetime cover volume of one wallet, used for volume-based fee tiers.
 #[account]
 #[derive(InitSpace)]
-pub struct TraderStats {
-    pub owner: Pubkey,
-    pub total_coverage: u64,
-    pub covers_bought: u64,
+pub struct Market {
+    pub mainnet_pool: Pubkey,
+    pub lb_pair: Pubkey,
+    pub token_mint: Pubkey,
+    pub last_price: u64,
+    pub last_price_ts: i64,
+    pub locked: u64,
+    /// 0 = no cap beyond the NAV caps.
+    pub max_coverage: u64,
+    pub enabled: bool,
+    pub replay: bool,
+    pub tier: u8,
+    /// 0 = no cover on this market (LP stays open).
+    pub max_tenor_secs: u32,
+    pub bump: u8,
+}
+
+#[account]
+#[derive(InitSpace)]
+pub struct SettlementPrice {
+    pub market: Pubkey,
+    pub expiry_ts: i64,
+    pub price: u64,
+    pub posted_at: i64,
     pub bump: u8,
 }
 
@@ -483,14 +679,56 @@ pub struct TraderStats {
 pub struct Cover {
     pub id: u64,
     pub owner: Pubkey,
-    pub strike: u64,
-    pub direction: u8,
+    pub market: Pubkey,
+    pub position: Pubkey,
+    pub entry_price: u64,
+    pub c_bps: u16,
+    pub v0: u64,
     pub coverage: u64,
+    pub curve: [u32; 16],
     pub premium: u64,
-    pub spot_at_purchase: u64,
+    pub subsidy: u64,
+    pub tenor_secs: u32,
+    pub expiry_ts: i64,
     pub created_at: i64,
-    pub expires_at: i64,
     pub status: u8,
+    pub payout: u64,
+    pub bump: u8,
+}
+
+#[account]
+#[derive(InitSpace)]
+pub struct Round {
+    pub token_mint: Pubkey,
+    pub open_ts: i64,
+    pub lock_ts: i64,
+    pub close_ts: i64,
+    pub edges: [u64; 7],
+    pub totals: [u64; 8],
+    pub counts: [u32; 8],
+    pub status: u8,
+    pub price: u64,
+    pub price_posted_at: i64,
+    pub winner: u8,
+    pub losing: u64,
+    pub winning: u64,
+    pub rake: u64,
+    /// Total - rake at settlement: what winners are owed in all.
+    pub owed: u64,
+    pub paid: u64,
+    pub claims: u32,
+    pub bump: u8,
+}
+
+#[account]
+#[derive(InitSpace)]
+pub struct Bet {
+    pub owner: Pubkey,
+    pub round: Pubkey,
+    pub range: u8,
+    pub amount: u64,
+    pub claimed: bool,
+    pub bot: bool,
     pub bump: u8,
 }
 
@@ -498,57 +736,40 @@ pub struct Cover {
 pub struct Initialize<'info> {
     #[account(mut)]
     pub admin: Signer<'info>,
-    #[account(init, payer = admin, space = 8 + Config::INIT_SPACE, seeds = [b"config"], bump)]
-    pub config: Account<'info, Config>,
-    #[account(
-        init, payer = admin, seeds = [b"usdc_mint"], bump,
-        mint::decimals = USDC_DECIMALS, mint::authority = config,
-    )]
+    #[account(init, payer = admin, space = 8 + VaultState::INIT_SPACE, seeds = [b"vault_state"], bump)]
+    pub vault_state: Account<'info, VaultState>,
+    #[account(init, payer = admin, seeds = [b"usdc_mint"], bump, mint::decimals = USDC_DECIMALS, mint::authority = vault_state)]
     pub usdc_mint: Account<'info, Mint>,
-    #[account(
-        init, payer = admin, seeds = [b"share_mint"], bump,
-        mint::decimals = USDC_DECIMALS, mint::authority = config,
-    )]
+    #[account(init, payer = admin, seeds = [b"share_mint"], bump, mint::decimals = USDC_DECIMALS, mint::authority = vault_state)]
     pub share_mint: Account<'info, Mint>,
-    #[account(
-        init, payer = admin, seeds = [b"vault"], bump,
-        token::mint = usdc_mint, token::authority = config,
-    )]
+    #[account(init, payer = admin, seeds = [b"vault"], bump, token::mint = usdc_mint, token::authority = vault_state)]
     pub vault: Account<'info, TokenAccount>,
+    #[account(init, payer = admin, seeds = [b"escrow"], bump, token::mint = usdc_mint, token::authority = vault_state)]
+    pub escrow: Account<'info, TokenAccount>,
+    /// Treasury: receives the 10% app fee. Any tUSDC account chosen by admin.
+    #[account(init, payer = admin, seeds = [b"treasury"], bump, token::mint = usdc_mint, token::authority = admin)]
+    pub treasury: Account<'info, TokenAccount>,
     pub token_program: Program<'info, Token>,
     pub system_program: Program<'info, System>,
     pub rent: Sysvar<'info, Rent>,
 }
 
 #[derive(Accounts)]
-pub struct AdminOnly<'info> {
+pub struct AdminVault<'info> {
     pub admin: Signer<'info>,
-    #[account(mut, seeds = [b"config"], bump = config.bump, has_one = admin @ SafliqError::Unauthorized)]
-    pub config: Account<'info, Config>,
-}
-
-#[derive(Accounts)]
-pub struct UpdatePrice<'info> {
-    pub oracle_authority: Signer<'info>,
-    #[account(
-        mut, seeds = [b"config"], bump = config.bump,
-        has_one = oracle_authority @ SafliqError::Unauthorized,
-    )]
-    pub config: Account<'info, Config>,
+    #[account(mut, seeds = [b"vault_state"], bump = vault_state.bump, has_one = admin @ SafliqError::Unauthorized)]
+    pub vault_state: Account<'info, VaultState>,
 }
 
 #[derive(Accounts)]
 pub struct Faucet<'info> {
     #[account(mut)]
     pub user: Signer<'info>,
-    #[account(seeds = [b"config"], bump = config.bump, has_one = usdc_mint)]
-    pub config: Account<'info, Config>,
+    #[account(seeds = [b"vault_state"], bump = vault_state.bump, has_one = usdc_mint)]
+    pub vault_state: Account<'info, VaultState>,
     #[account(mut)]
     pub usdc_mint: Account<'info, Mint>,
-    #[account(
-        init_if_needed, payer = user,
-        associated_token::mint = usdc_mint, associated_token::authority = user,
-    )]
+    #[account(init_if_needed, payer = user, associated_token::mint = usdc_mint, associated_token::authority = user)]
     pub user_usdc: Account<'info, TokenAccount>,
     pub token_program: Program<'info, Token>,
     pub associated_token_program: Program<'info, AssociatedToken>,
@@ -559,8 +780,8 @@ pub struct Faucet<'info> {
 pub struct Deposit<'info> {
     #[account(mut)]
     pub user: Signer<'info>,
-    #[account(seeds = [b"config"], bump = config.bump, has_one = vault, has_one = share_mint, has_one = usdc_mint)]
-    pub config: Account<'info, Config>,
+    #[account(seeds = [b"vault_state"], bump = vault_state.bump, has_one = vault, has_one = share_mint, has_one = usdc_mint)]
+    pub vault_state: Account<'info, VaultState>,
     pub usdc_mint: Account<'info, Mint>,
     #[account(mut)]
     pub share_mint: Account<'info, Mint>,
@@ -568,10 +789,7 @@ pub struct Deposit<'info> {
     pub vault: Account<'info, TokenAccount>,
     #[account(mut, token::mint = usdc_mint, token::authority = user)]
     pub user_usdc: Account<'info, TokenAccount>,
-    #[account(
-        init_if_needed, payer = user,
-        associated_token::mint = share_mint, associated_token::authority = user,
-    )]
+    #[account(init_if_needed, payer = user, associated_token::mint = share_mint, associated_token::authority = user)]
     pub user_shares: Account<'info, TokenAccount>,
     pub token_program: Program<'info, Token>,
     pub associated_token_program: Program<'info, AssociatedToken>,
@@ -581,8 +799,8 @@ pub struct Deposit<'info> {
 #[derive(Accounts)]
 pub struct Withdraw<'info> {
     pub user: Signer<'info>,
-    #[account(seeds = [b"config"], bump = config.bump, has_one = vault, has_one = share_mint, has_one = usdc_mint)]
-    pub config: Account<'info, Config>,
+    #[account(seeds = [b"vault_state"], bump = vault_state.bump, has_one = vault, has_one = share_mint, has_one = usdc_mint)]
+    pub vault_state: Account<'info, VaultState>,
     pub usdc_mint: Account<'info, Mint>,
     #[account(mut)]
     pub share_mint: Account<'info, Mint>,
@@ -596,105 +814,165 @@ pub struct Withdraw<'info> {
 }
 
 #[derive(Accounts)]
+#[instruction(mainnet_pool: Pubkey)]
+pub struct InitMarket<'info> {
+    #[account(mut)]
+    pub admin: Signer<'info>,
+    #[account(seeds = [b"vault_state"], bump = vault_state.bump, has_one = admin @ SafliqError::Unauthorized)]
+    pub vault_state: Account<'info, VaultState>,
+    #[account(init, payer = admin, space = 8 + Market::INIT_SPACE, seeds = [b"market", mainnet_pool.as_ref()], bump)]
+    pub market: Account<'info, Market>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+pub struct SetMarket<'info> {
+    pub admin: Signer<'info>,
+    #[account(seeds = [b"vault_state"], bump = vault_state.bump, has_one = admin @ SafliqError::Unauthorized)]
+    pub vault_state: Account<'info, VaultState>,
+    #[account(mut, seeds = [b"market", market.mainnet_pool.as_ref()], bump = market.bump)]
+    pub market: Account<'info, Market>,
+}
+
+#[derive(Accounts)]
+pub struct UpdatePrice<'info> {
+    pub oracle: Signer<'info>,
+    #[account(seeds = [b"vault_state"], bump = vault_state.bump, has_one = oracle @ SafliqError::Unauthorized)]
+    pub vault_state: Account<'info, VaultState>,
+    #[account(mut, seeds = [b"market", market.mainnet_pool.as_ref()], bump = market.bump)]
+    pub market: Account<'info, Market>,
+}
+
+#[derive(Accounts)]
 pub struct BuyCover<'info> {
     #[account(mut)]
     pub user: Signer<'info>,
-    #[account(mut, seeds = [b"config"], bump = config.bump, has_one = vault, has_one = usdc_mint)]
-    pub config: Account<'info, Config>,
-    pub usdc_mint: Account<'info, Mint>,
+    pub quoter: Signer<'info>,
+    #[account(mut, seeds = [b"vault_state"], bump = vault_state.bump, has_one = vault, has_one = treasury, has_one = quoter @ SafliqError::Unauthorized)]
+    pub vault_state: Account<'info, VaultState>,
+    #[account(mut, seeds = [b"market", market.mainnet_pool.as_ref()], bump = market.bump)]
+    pub market: Account<'info, Market>,
+    /// CHECK: owner, discriminator, lb_pair and owner fields checked in the handler.
+    pub position: UncheckedAccount<'info>,
     #[account(mut)]
     pub vault: Account<'info, TokenAccount>,
-    #[account(mut, token::mint = usdc_mint, token::authority = user)]
+    #[account(mut)]
+    pub treasury: Account<'info, TokenAccount>,
+    #[account(mut, token::mint = vault_state.usdc_mint, token::authority = user)]
     pub user_usdc: Account<'info, TokenAccount>,
-    #[account(
-        init, payer = user, space = 8 + Cover::INIT_SPACE,
-        seeds = [b"cover", config.cover_count.to_le_bytes().as_ref()], bump,
-    )]
+    #[account(init, payer = user, space = 8 + Cover::INIT_SPACE, seeds = [b"cover", vault_state.cover_count.to_le_bytes().as_ref()], bump)]
     pub cover: Account<'info, Cover>,
-    #[account(
-        init_if_needed, payer = user, space = 8 + TraderStats::INIT_SPACE,
-        seeds = [b"trader", user.key().as_ref()], bump,
-    )]
-    pub trader_stats: Account<'info, TraderStats>,
     pub token_program: Program<'info, Token>,
     pub system_program: Program<'info, System>,
 }
 
 #[derive(Accounts)]
+#[instruction(expiry_ts: i64)]
+pub struct PostSettlementPrice<'info> {
+    #[account(mut)]
+    pub oracle: Signer<'info>,
+    #[account(seeds = [b"vault_state"], bump = vault_state.bump, has_one = oracle @ SafliqError::Unauthorized)]
+    pub vault_state: Account<'info, VaultState>,
+    #[account(seeds = [b"market", market.mainnet_pool.as_ref()], bump = market.bump)]
+    pub market: Account<'info, Market>,
+    #[account(init, payer = oracle, space = 8 + SettlementPrice::INIT_SPACE, seeds = [b"settle", market.key().as_ref(), expiry_ts.to_le_bytes().as_ref()], bump)]
+    pub settlement: Account<'info, SettlementPrice>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
 pub struct SettleCover<'info> {
-    /// Anyone can crank a settlement.
     pub cranker: Signer<'info>,
-    #[account(mut, seeds = [b"config"], bump = config.bump, has_one = vault, has_one = usdc_mint)]
-    pub config: Account<'info, Config>,
-    pub usdc_mint: Account<'info, Mint>,
+    #[account(mut, seeds = [b"vault_state"], bump = vault_state.bump, has_one = vault)]
+    pub vault_state: Account<'info, VaultState>,
+    #[account(mut, seeds = [b"market", market.mainnet_pool.as_ref()], bump = market.bump)]
+    pub market: Account<'info, Market>,
+    #[account(seeds = [b"settle", market.key().as_ref(), cover.expiry_ts.to_le_bytes().as_ref()], bump = settlement.bump)]
+    pub settlement: Account<'info, SettlementPrice>,
+    #[account(mut, seeds = [b"cover", cover.id.to_le_bytes().as_ref()], bump = cover.bump, has_one = market, has_one = position)]
+    pub cover: Account<'info, Cover>,
+    /// CHECK: re-checked in the handler; a closed or moved position voids the cover.
+    pub position: UncheckedAccount<'info>,
     #[account(mut)]
     pub vault: Account<'info, TokenAccount>,
-    #[account(mut, seeds = [b"cover", cover.id.to_le_bytes().as_ref()], bump = cover.bump)]
-    pub cover: Account<'info, Cover>,
-    #[account(
-        mut,
-        associated_token::mint = usdc_mint,
-        associated_token::authority = cover.owner,
-    )]
+    #[account(mut, token::mint = vault_state.usdc_mint, token::authority = cover.owner)]
     pub owner_usdc: Account<'info, TokenAccount>,
     pub token_program: Program<'info, Token>,
 }
 
 #[derive(Accounts)]
-pub struct SettleCoverPyth<'info> {
-    /// Anyone can crank a settlement.
+#[instruction(token_mint: Pubkey, open_ts: i64)]
+pub struct InitRound<'info> {
+    #[account(mut)]
+    pub oracle: Signer<'info>,
+    #[account(seeds = [b"vault_state"], bump = vault_state.bump, has_one = oracle @ SafliqError::Unauthorized)]
+    pub vault_state: Account<'info, VaultState>,
+    #[account(init, payer = oracle, space = 8 + Round::INIT_SPACE, seeds = [b"round", token_mint.as_ref(), open_ts.to_le_bytes().as_ref()], bump)]
+    pub round: Account<'info, Round>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+#[instruction(range: u8)]
+pub struct PlaceBet<'info> {
+    #[account(mut)]
+    pub user: Signer<'info>,
+    #[account(mut, seeds = [b"vault_state"], bump = vault_state.bump, has_one = escrow)]
+    pub vault_state: Account<'info, VaultState>,
+    #[account(mut, seeds = [b"round", round.token_mint.as_ref(), round.open_ts.to_le_bytes().as_ref()], bump = round.bump)]
+    pub round: Account<'info, Round>,
+    #[account(init_if_needed, payer = user, space = 8 + Bet::INIT_SPACE, seeds = [b"bet", round.key().as_ref(), user.key().as_ref(), &[range]], bump)]
+    pub bet: Account<'info, Bet>,
+    #[account(mut)]
+    pub escrow: Account<'info, TokenAccount>,
+    #[account(mut, token::mint = vault_state.usdc_mint, token::authority = user)]
+    pub user_usdc: Account<'info, TokenAccount>,
+    pub token_program: Program<'info, Token>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+pub struct PostRoundPrice<'info> {
+    pub oracle: Signer<'info>,
+    #[account(seeds = [b"vault_state"], bump = vault_state.bump, has_one = oracle @ SafliqError::Unauthorized)]
+    pub vault_state: Account<'info, VaultState>,
+    #[account(mut, seeds = [b"round", round.token_mint.as_ref(), round.open_ts.to_le_bytes().as_ref()], bump = round.bump)]
+    pub round: Account<'info, Round>,
+}
+
+#[derive(Accounts)]
+pub struct SettleRound<'info> {
     pub cranker: Signer<'info>,
-    #[account(mut, seeds = [b"config"], bump = config.bump, has_one = vault, has_one = usdc_mint)]
-    pub config: Account<'info, Config>,
-    pub usdc_mint: Account<'info, Mint>,
+    #[account(mut, seeds = [b"vault_state"], bump = vault_state.bump, has_one = escrow, has_one = vault)]
+    pub vault_state: Account<'info, VaultState>,
+    #[account(mut, seeds = [b"round", round.token_mint.as_ref(), round.open_ts.to_le_bytes().as_ref()], bump = round.bump)]
+    pub round: Account<'info, Round>,
+    #[account(mut)]
+    pub escrow: Account<'info, TokenAccount>,
     #[account(mut)]
     pub vault: Account<'info, TokenAccount>,
-    #[account(mut, seeds = [b"cover", cover.id.to_le_bytes().as_ref()], bump = cover.bump)]
-    pub cover: Account<'info, Cover>,
-    #[account(
-        mut,
-        associated_token::mint = usdc_mint,
-        associated_token::authority = cover.owner,
-    )]
-    pub owner_usdc: Account<'info, TokenAccount>,
-    /// CHECK: owner, discriminator, feed id and verification level are
-    /// checked in the handler.
-    pub price_update: UncheckedAccount<'info>,
     pub token_program: Program<'info, Token>,
 }
 
 #[derive(Accounts)]
-pub struct ExpireCover<'info> {
-    pub cranker: Signer<'info>,
-    #[account(mut, seeds = [b"config"], bump = config.bump)]
-    pub config: Account<'info, Config>,
-    #[account(mut, seeds = [b"cover", cover.id.to_le_bytes().as_ref()], bump = cover.bump)]
-    pub cover: Account<'info, Cover>,
-}
-
-#[derive(Accounts)]
-pub struct ClaimFees<'info> {
-    pub admin: Signer<'info>,
-    #[account(
-        mut, seeds = [b"config"], bump = config.bump,
-        has_one = admin @ SafliqError::Unauthorized, has_one = vault, has_one = usdc_mint,
-    )]
-    pub config: Account<'info, Config>,
-    pub usdc_mint: Account<'info, Mint>,
+pub struct Claim<'info> {
+    pub owner: Signer<'info>,
+    #[account(mut, seeds = [b"vault_state"], bump = vault_state.bump, has_one = escrow, has_one = vault)]
+    pub vault_state: Account<'info, VaultState>,
+    #[account(mut, seeds = [b"round", round.token_mint.as_ref(), round.open_ts.to_le_bytes().as_ref()], bump = round.bump)]
+    pub round: Account<'info, Round>,
+    #[account(mut, seeds = [b"bet", round.key().as_ref(), owner.key().as_ref(), &[bet.range]], bump = bet.bump, has_one = owner, has_one = round)]
+    pub bet: Account<'info, Bet>,
+    #[account(mut)]
+    pub escrow: Account<'info, TokenAccount>,
     #[account(mut)]
     pub vault: Account<'info, TokenAccount>,
-    #[account(mut, token::mint = usdc_mint)]
-    pub admin_usdc: Account<'info, TokenAccount>,
+    #[account(mut, token::mint = vault_state.usdc_mint, token::authority = owner)]
+    pub owner_usdc: Account<'info, TokenAccount>,
     pub token_program: Program<'info, Token>,
 }
 
 // ------------------------------------------------------------------ events
-
-#[event]
-pub struct PriceUpdated {
-    pub price: u64,
-    pub at: i64,
-}
 
 #[event]
 pub struct LiquidityChanged {
@@ -708,13 +986,12 @@ pub struct LiquidityChanged {
 pub struct CoverBought {
     pub id: u64,
     pub owner: Pubkey,
-    pub strike: u64,
-    pub direction: u8,
+    pub market: Pubkey,
     pub coverage: u64,
     pub premium: u64,
-    pub platform_fee: u64,
-    pub fee_bps: u16,
-    pub expires_at: i64,
+    pub subsidy: u64,
+    pub fee: u64,
+    pub expiry_ts: i64,
 }
 
 #[event]
@@ -723,12 +1000,31 @@ pub struct CoverSettled {
     pub owner: Pubkey,
     pub payout: u64,
     pub price: u64,
+    pub status: u8,
 }
 
 #[event]
-pub struct CoverExpired {
-    pub id: u64,
+pub struct BetPlaced {
+    pub round: Pubkey,
     pub owner: Pubkey,
+    pub range: u8,
+    pub amount: u64,
+    pub bot: bool,
+}
+
+#[event]
+pub struct RoundSettled {
+    pub round: Pubkey,
+    pub status: u8,
+    pub winner: u8,
+    pub rake: u64,
+}
+
+#[event]
+pub struct Claimed {
+    pub round: Pubkey,
+    pub owner: Pubkey,
+    pub payout: u64,
 }
 
 // ------------------------------------------------------------------ errors
@@ -741,34 +1037,52 @@ pub enum SafliqError {
     InvalidParams,
     #[msg("Price must be positive")]
     InvalidPrice,
-    #[msg("Oracle price is missing or stale")]
-    StalePrice,
     #[msg("Invalid amount")]
     InvalidAmount,
-    #[msg("Duration must be between 1 hour and 7 days")]
-    InvalidDuration,
-    #[msg("Strike must be below spot for longs and above spot for shorts, within 50%")]
-    InvalidStrike,
-    #[msg("Direction must be 0 (below) or 1 (above)")]
-    InvalidDirection,
-    #[msg("Vault has no capacity left for this coverage")]
+    #[msg("Market is disabled")]
+    MarketDisabled,
+    #[msg("Cover share must be 1% to 30%")]
+    InvalidCoverShare,
+    #[msg("Tenor is above the market's tier maximum")]
+    TenorTooLong,
+    #[msg("Expiry must sit on the 300 s grid within 300 s of now + tenor")]
+    InvalidExpiry,
+    #[msg("Value curve must start at 0, end at 1e6 and never decrease")]
+    InvalidCurve,
+    #[msg("Position is not a DLMM position of this pool owned by the user")]
+    InvalidPosition,
+    #[msg("Vault lock cap (30% of NAV) exceeded")]
     VaultCapacity,
-    #[msg("Premium is above the maximum you accepted")]
-    SlippageExceeded,
+    #[msg("Market cap exceeded")]
+    MarketCapacity,
+    #[msg("Subsidy above the rake balance")]
+    SubsidyTooLarge,
     #[msg("Funds are locked for active covers")]
     FundsLocked,
+    #[msg("Too early")]
+    TooEarly,
     #[msg("Cover is not active")]
     CoverNotActive,
-    #[msg("Cover has expired")]
-    CoverExpired,
-    #[msg("Cover has not expired yet")]
-    CoverNotExpired,
-    #[msg("Oracle price has not touched the strike")]
-    StrikeNotTouched,
-    #[msg("Price account is not a verified Pyth SOL/USD update")]
-    InvalidPythAccount,
-    #[msg("Pyth confidence interval is too wide")]
-    PriceUncertain,
+    #[msg("Settlement price does not match the cover")]
+    WrongSettlement,
+    #[msg("Invalid round")]
+    InvalidRound,
+    #[msg("Range must be 0..7")]
+    InvalidRange,
+    #[msg("Round is not taking bets")]
+    RoundClosed,
+    #[msg("Round price already posted")]
+    AlreadyPosted,
+    #[msg("Round is void: no price within 1 hour after close")]
+    RoundVoid,
+    #[msg("Round already settled")]
+    AlreadySettled,
+    #[msg("Round not settled")]
+    NotSettled,
+    #[msg("Bet already claimed")]
+    AlreadyClaimed,
+    #[msg("Nothing to claim")]
+    NothingToClaim,
     #[msg("Math overflow")]
     MathOverflow,
 }
