@@ -56,6 +56,7 @@ export function PlanPage({ pool }: { pool: string }) {
   const { connection } = useConnection();
   const wallet = useWallet();
   const [amount, setAmount] = useState(300);
+  const [hold, setHold] = useState(7); // holding period H in days (SPEC 4.3)
   const [coverOn, setCoverOn] = useState(true);
   const [cPct, setCPct] = useState(30);
   const [scen, setScen] = useState(-40);
@@ -72,13 +73,13 @@ export function PlanPage({ pool }: { pool: string }) {
     const n = ++seq.current;
     setLoading(true);
     const t = setTimeout(() => {
-      v3.plan(pool, amount, cBps).then(
+      v3.plan(pool, amount, cBps, hold).then(
         (p) => { if (n === seq.current) { setPlan(p); setErr(""); setAge(0); } },
         (e) => { if (n === seq.current) setErr((e as Error).message); },
       ).finally(() => { if (n === seq.current) setLoading(false); });
     }, 350);
     return () => clearTimeout(t);
-  }, [pool, amount, cBps]);
+  }, [pool, amount, cBps, hold]);
 
   useEffect(() => {
     const t = setInterval(() => setAge((a) => a + 1), 1000);
@@ -100,7 +101,7 @@ export function PlanPage({ pool }: { pool: string }) {
     const m = Object.values(dep.markets).find((x) => x.market === plan.devnet_market!.market)!;
     try {
       setStep("swap");
-      const fresh = await v3.plan(pool, amount, coverOn && coverAvail ? cBps : 0);
+      const fresh = await v3.plan(pool, amount, coverOn && coverAvail ? cBps : 0, hold);
       if (!fresh.swap_usdc || !fresh.safliq_swap_fee_usdc || !fresh.eval.plan) throw new Error(fresh.cover_error ?? "no plan");
       const mint = new PublicKey(m.test_mint);
       const before = await tokenBalance(connection, mint, wallet.publicKey);
@@ -109,7 +110,7 @@ export function PlanPage({ pool }: { pool: string }) {
       const got = (await tokenBalance(connection, mint, wallet.publicKey)) - before;
       setStep("lp");
       // The swap took a few seconds: take a new quote for the cover (valid 60 s).
-      const q = coverOn && coverAvail ? await v3.plan(pool, amount, cBps) : fresh;
+      const q = coverOn && coverAvail ? await v3.plan(pool, amount, cBps, hold) : fresh;
       if (coverOn && coverAvail && (!q.buy_cover || !q.quote_id)) throw new Error(q.cover_error ?? "cover quote unavailable");
       const fee = BigInt(q.safliq_swap_fee_usdc!);
       const usdcLeft = BigInt(Math.round(amount * 1e6)) - BigInt(fresh.swap_usdc) - fee;
@@ -210,13 +211,33 @@ export function PlanPage({ pool }: { pool: string }) {
                     <tr><th>App fee<small>10% of premium, to the treasury</small></th><td className="r muted">{fmtUsd(cov.app_fee)}</td></tr>
                     <tr><th>Total premium{cov.floor_applied && <small>floor applied</small>}</th><td className="r" style={{ color: "#C9BEFF" }}>{fmtUsd(cov.premium)}</td></tr>
                   </tbody></table>
-                ) : (
+                ) : null}
+                {cov ? null : (
                   <p style={{ padding: "0 22px 22px", color: "#A9A4C2", margin: 0 }}>
                     {ev?.cover_paused ? `Cover paused: ${ev.cover_paused}.` : !ev?.tenor_sec ? `No validated cover tenor for the ${ev?.tier} tier (Calibration). LP stays open.` : coverOn ? pl.why || ev?.reasons?.join("; ") : "Cover off."}
                   </p>
                 )}
               </section>
             </div>
+            {pl?.scenarios?.length ? (
+              <section className="sf-panel" style={{ padding: 0, overflow: "hidden", gap: 0 }}>
+                <h2 style={{ padding: "18px 22px" }}>If the token drops by expiry</h2>
+                <table className="sf-table">
+                  <thead><tr><th>Drop</th><th className="r">Loss without cover</th><th className="r">Cover pays</th><th className="r">Loss with cover</th></tr></thead>
+                  <tbody>
+                    {pl.scenarios.map((sc) => (
+                      <tr key={sc.move}>
+                        <th>{fmtPct(sc.move, 0)}</th>
+                        <td className="r warn">{fmtUsd(sc.loss_usd)}</td>
+                        <td className="r good">{fmtUsd(sc.payout_usd)}</td>
+                        <td className="r">{fmtUsd(sc.net_loss_usd)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <span className="sf-src" style={{ padding: "12px 22px" }}>Position value from the 16-point curve at the mainnet price, before premium and fees. Maximum payout c · V0 = {cov ? fmtUsd(cov.coverage) : "no cover"}.</span>
+              </section>
+            ) : null}
             <span className="sf-src">Candles: {plan?.candles.source} · as of {plan && new Date(plan.candles.as_of).toLocaleTimeString("en-US")}</span>
           </div>
 
@@ -226,6 +247,13 @@ export function PlanPage({ pool }: { pool: string }) {
               <div className="sf-amt">
                 <input id="amt" type="number" min={10} value={amount} onChange={(e) => setAmount(Math.max(0, Number(e.target.value) || 0))} />
                 <span className="sf-token"><i>$</i>tUSDC</span>
+              </div>
+            </div>
+            <div>
+              <div className="sf-row"><span>Holding period</span>
+                <span className="sf-seg" style={{ width: 150 }}>
+                  {[1, 7, 30].map((d) => <button key={d} className={hold === d ? "on" : ""} onClick={() => setHold(d)}>{d}d</button>)}
+                </span>
               </div>
             </div>
             <div>
