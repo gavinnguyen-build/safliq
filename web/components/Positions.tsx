@@ -1,8 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { useWallet } from "@solana/wallet-adapter-react";
+import { useConnection, useWallet } from "@solana/wallet-adapter-react";
+import { PublicKey } from "@solana/web3.js";
 import { COVER_STATUS, fmtPx, fmtUsd, prov, usdc, v3, type PositionRow } from "@/lib/safliq";
+import { buildClose, buildSwapBack, tokenBalance } from "@/lib/tx";
+import { useApp } from "./Shell";
 
 function left(s: number) {
   if (s <= 0) return "expired";
@@ -12,7 +15,11 @@ function left(s: number) {
 
 export function Positions() {
   const wallet = useWallet();
+  const app = useApp();
+  const { connection } = useConnection();
   const [rows, setRows] = useState<PositionRow[]>([]);
+  const [open, setOpen] = useState<Record<string, boolean>>({});
+  const [busy, setBusy] = useState("");
   const [err, setErr] = useState("");
   const [priceErr, setPriceErr] = useState("");
   const [now, setNow] = useState(() => Date.now() / 1000);
@@ -25,6 +32,45 @@ export function Positions() {
       (e) => setErr((e as Error).message),
     );
   }, [owner]);
+  // Which DLMM positions still exist (Withdraw is offered only for those).
+  useEffect(() => {
+    const keys = [...new Set(rows.map((r) => r.cover.Position))];
+    if (!keys.length) return;
+    connection.getMultipleAccountsInfo(keys.map((k) => new PublicKey(k))).then(
+      (infos) => setOpen(Object.fromEntries(keys.map((k, i) => [k, !!infos[i]]))),
+      () => {},
+    );
+  }, [rows, connection, app.usdc]);
+
+  const withdraw = async (r: PositionRow, renew = false) => {
+    const dep = app.cfg?.deployment;
+    if (!dep || !wallet.publicKey) return;
+    const m = Object.values(dep.markets).find((x) => x.lb_pair === r.market.lb_pair);
+    if (!m) return;
+    if (r.cover.Status === 0 && !window.confirm(
+      "This cover is still active. Closing the position now voids it at settlement: no payout, and the premium is not refunded. Withdraw anyway?",
+    )) return;
+    setBusy(r.cover.Position);
+    try {
+      const mint = new PublicKey(m.test_mint);
+      const before = await tokenBalance(connection, mint, wallet.publicKey);
+      for (const tx of await buildClose(connection, wallet.publicKey, m, new PublicKey(r.cover.Position))) {
+        await app.sendTx(tx, "Liquidity removed, position closed");
+      }
+      const got = (await tokenBalance(connection, mint, wallet.publicKey)) - before;
+      if (got > 0n) {
+        const sb = await buildSwapBack(connection, dep, wallet.publicKey, m, got);
+        await app.sendTx(sb.tx, `Swapped back to tUSDC (fee ${fmtUsd(Number(sb.fee) / 1e6)})`);
+      }
+      load();
+      if (renew) window.location.hash = `#/plan/${r.market.mainnet_pool}`;
+    } catch (e) {
+      app.toast({ kind: "bad", title: "Withdraw failed", body: (e as Error).message });
+    } finally {
+      setBusy("");
+    }
+  };
+
   useEffect(() => {
     load();
     const t = setInterval(load, 15_000);
@@ -74,7 +120,21 @@ export function Positions() {
                 </div>
               )}
               {c.Status === 3 && <span className="muted">Void: the LP position was closed before expiry, collateral released, no payout.</span>}
-              <span className="sf-src">Position {c.Position}</span>
+              <div className="sf-row">
+                <span className="sf-src">Position {c.Position}{open[c.Position] === false ? " · closed" : ""}</span>
+                {open[c.Position] && c.Status !== 0 && (
+                  <button className="sf-btn sm" disabled={!!busy} onClick={() => withdraw(r, true)} title="Closes this position, swaps back, then opens a fresh plan: new quote, new V0">
+                    Renew cover
+                  </button>
+                )}
+                {open[c.Position] && (
+                  <button className="sf-btn sm ghost" disabled={!!busy} onClick={() => withdraw(r)}>
+                    {busy === c.Position ? "Withdrawing…" : "Withdraw"}
+                  </button>
+                )}
+              </div>
+              {open[c.Position] && c.Status !== 0 && <span className="sf-src">This position runs uncovered now. Renew = withdraw, then add again with a fresh quote and a new V0.</span>}
+              {open[c.Position] && c.Status === 0 && <span className="sf-src">Withdraw = close the position and swap back to tUSDC (0.15% fee). Before expiry it voids this cover.</span>}
             </article>
           );
         })}

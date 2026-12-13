@@ -41,3 +41,9 @@ Autonomous decisions taken under the CLAUDE.md autonomy rule (user decision 2026
 ## 2026-12-13 — Recent empty minutes are not cached as "no trade"
 - Choice: minutes newer than 10 minutes are recorded as covered only up to the newest bar CoinGecko returned; older empty minutes are cached as before.
 - Reason: the 90 s candle lag assumed CoinGecko indexes every trade within 90 s; a missed bar would otherwise be cached as empty forever (a false "dead" signal). Cached ranges newer than 2h were dropped once so they refetch.
+
+## 2026-12-13 — Renew cover = withdraw, then a fresh Plan
+
+Choice: "Renew cover" on Positions closes the expired cover's position, swaps the token back to tUSDC (0.15% fee), then opens Plan for the same pool. The user adds again with a fresh quote, a new Spot range and a new V0 (two more signatures).
+
+Reason: the 16-point curve is the static model of a Spot allocation centered on P0 at plan time. Renewing on the old position would need a curve for an off-center range at the new price, and the static model does not price that. A mispriced cover is worse than an extra click. This keeps SPEC 8.8 ("renewal is a new cover at a fresh quote and a new V0") with no new pricing path. It costs the entry fees again; the UI says so.

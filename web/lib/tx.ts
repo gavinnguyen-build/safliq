@@ -233,3 +233,47 @@ export async function buildLP(
 }
 
 export { createAssociatedTokenAccountIdempotentInstruction };
+
+/**
+ * Withdraw step 1: remove all liquidity from the position, claim its fees and
+ * close it. A cover on this position is then voided at settlement (SPEC 4.6).
+ */
+export async function buildClose(conn: Connection, user: PublicKey, m: DeployedMarket, position: PublicKey) {
+  const pool = await DLMM.create(conn, pk(m.lb_pair), { cluster: "devnet" });
+  const pos = await pool.getPosition(position);
+  const d = pos.positionData;
+  const txs: Transaction[] = await pool.removeLiquidity({
+    user, position, fromBinId: d.lowerBinId, toBinId: d.upperBinId, bps: new BN(10_000), shouldClaimAndClose: true,
+  });
+  for (const t of txs) t.feePayer = user;
+  return txs;
+}
+
+/** The Safliq swap fee, 0.15%, rounded up (the backend checks the same rule). */
+export function swapFee(amountUSDC: bigint) {
+  return (amountUSDC * 15n + 9_999n) / 10_000n;
+}
+
+/**
+ * Withdraw step 2: swap the token back to tUSDC through the devnet pool
+ * (1% min-out) and pay the 0.15% Safliq exit fee on the expected tUSDC out.
+ * Built by the Safliq UI only: the program cannot force it elsewhere (README, Limits).
+ */
+export async function buildSwapBack(conn: Connection, dep: Deployment, user: PublicKey, m: DeployedMarket, tokenAmount: bigint) {
+  const pool = await DLMM.create(conn, pk(m.lb_pair), { cluster: "devnet" });
+  const usdcMint = pk(dep.usdc_mint);
+  const tokenMint = pk(m.test_mint);
+  if (!pool.tokenX.publicKey.equals(tokenMint) || !pool.tokenY.publicKey.equals(usdcMint)) throw new Error("pool is not (token, tUSDC)");
+  const swapForY = true; // token X -> tUSDC Y
+  const binArrays = await pool.getBinArrayForSwap(swapForY, 5);
+  const q = pool.swapQuote(new BN(tokenAmount.toString()), swapForY, new BN(100), binArrays);
+  const tx: Transaction = await pool.swap({
+    inToken: tokenMint, outToken: usdcMint, inAmount: new BN(tokenAmount.toString()), minOutAmount: q.minOutAmount,
+    lbPair: pool.pubkey, user, binArraysPubkey: q.binArraysPubkey,
+  });
+  const expected = BigInt(q.outAmount.toString());
+  const fee = swapFee(expected);
+  tx.add(createTransferInstruction(usdcAta(dep, user), pk(dep.treasury), user, fee));
+  tx.feePayer = user;
+  return { tx, expectedOut: expected, fee };
+}
