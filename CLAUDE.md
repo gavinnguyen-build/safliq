@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Safliq (Predict + LP + Cover on Meteora DLMM). Hackathon build, hard deadline **23:59 UTC 15 Dec 2026**. `SPEC.md` is the source of truth. Read it fully before any change. If code and spec disagree, stop and ask.
+Safliq (Predict + LP + Cover on Meteora DLMM). Hackathon build, hard deadline **23:59 UTC 15 Dec 2026**. `SPEC.md` is the source of truth. Read it fully before any change. If code and spec disagree, take the conservative reading and log it in `docs/decisions.md`.
 
 ## What this is
 
@@ -51,9 +51,11 @@ Program ID `a7RDWmv8KM4GisHxPc24jpjnZKsneNLUoS9HKAj8gFs`; keypair in `target/dep
 Follow the schedule in SPEC section 13: Dec 13 docs, tiers and v2 validation; Dec 14 program (Predict + proportional cover), devnet staging and API; Dec 15 web, bot bettor, README, video, deploy. M0, M1 and the M2 data layer are done.
 
 - G0 and v1 are history (SPEC 6.8, 6.9). Do not rerun or retune them.
-- **Cover v2 validation is one shot per tier and tenor** (SPEC 6.8): fit before Dec 6, test Dec 6–13, no model change after seeing the test. A failing tenor falls to the next shorter one; a failing New tier gets no cover. After the validation, report and wait for the user's go before the program.
-- Finish and verify one milestone before starting the next. Report against its "done when" line.
-- When behind, cut in the order of SPEC section 14. Propose the cut, do not decide alone.
+- **Cover v2 validation is one shot per tier and tenor** (SPEC 6.8): fit before Dec 6, test Dec 6–13, no model change after seeing the test. A failing tenor falls to the next shorter one; a tier with no passing tenor gets no cover (LP stays open). The result is applied automatically (SPEC 6.8).
+- Finish and verify one milestone before starting the next. Report against its "done when" line in `docs/progress.md`.
+- When behind, cut in the order of SPEC section 14 and log each cut in `docs/decisions.md`.
+
+**Autonomy rule (user decision 2026-12-13).** Work autonomously to submission without stopping to ask. Decisions the user pre-made are applied as given. For anything not covered, take the more conservative option, log it in `docs/decisions.md` (date, choice, reason), and keep going. Commit and push after every meaningful step. Append a short entry to `docs/progress.md` at the end of each step. The only reasons to stop are the hard limits: never commit secrets, never touch mainnet funds or redeploy Parachute, never change a constant after seeing a test result, never fake numbers (anything unverified is labeled as such in the UI and README). If one would be violated, take the conservative path, log it, and continue.
 
 ## Invariants (never break)
 
@@ -88,7 +90,7 @@ SPEC section 17 lists facts taken from docs and not yet tested (CoinGecko field 
 
 1. Check the live API response, the IDL, or the SDK source.
 2. Tick it in SPEC section 17 with a one-line note of what you found.
-3. If reality differs from the spec, stop and report before working around it.
+3. If reality differs from the spec, take the conservative path, log it in `docs/decisions.md`, and continue.
 
 Do not guess account offsets or response field names.
 
