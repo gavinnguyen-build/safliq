@@ -150,6 +150,7 @@ type TokenInfo struct {
 	MintAuthority   *string `json:"mint_authority"`
 	FreezeAuthority *string `json:"freeze_authority"`
 	IsHoneypot      *string `json:"is_honeypot"`
+	CoinID          *string `json:"coingecko_coin_id"` // null for tokens CoinGecko has not listed as a coin
 	Holders         *struct {
 		Count        int `json:"count"`
 		Distribution struct {

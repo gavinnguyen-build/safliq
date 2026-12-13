@@ -306,3 +306,32 @@ func (c *Client) fetchMinutes(ctx context.Context, pool, token string, from, to 
 	}
 	return nil
 }
+
+// Coin is the part of /coins/{id} the market-hours rule reads (SPEC 6.1).
+type Coin struct {
+	ID         string     `json:"id"`
+	Categories []string   `json:"categories"`
+	Prov       Provenance `json:"-"`
+}
+
+// Coin is /coins/{id} without tickers or market data, cached 6 hours.
+// Categories such as "Tokenized Stocks" mark assets with market hours
+// (checked live 2026-12-13: SpaceX - Backpack Securities is listed there,
+// while its onchain gt_category_ids only say "space-themed").
+func (c *Client) Coin(ctx context.Context, id string) (Coin, error) {
+	q := url.Values{"localization": {"false"}, "tickers": {"false"}, "market_data": {"false"},
+		"community_data": {"false"}, "developer_data": {"false"}, "sparkline": {"false"}}
+	body, prov, err := c.get(ctx, "/coins/"+url.PathEscape(id), q, TTLCoin)
+	if err != nil {
+		return Coin{}, err
+	}
+	var co Coin
+	if err := json.Unmarshal(body, &co); err != nil {
+		return Coin{}, fmt.Errorf("%s: decode: %w", prov.Source, err)
+	}
+	if co.ID == "" {
+		return Coin{}, fmt.Errorf("%s: empty coin", prov.Source)
+	}
+	co.Prov = prov
+	return co, nil
+}

@@ -1,6 +1,6 @@
 // Package market assembles pricing inputs for a mainnet pool from CoinGecko
-// (plus the mint-extension read and the fee rate), with the provenance of
-// every number. cmd/gate, the API and cmd/backtest all use it, so a quote is
+// (market numbers) and read-only mainnet RPC (mint account and lb_pair
+// account, SPEC 3), with the provenance of every number. cmd/gate, the API and cmd/backtest all use it, so a quote is
 // built the same way everywhere.
 package market
 
@@ -10,9 +10,8 @@ import (
 	"math"
 	"time"
 
+	"safliq/backend/chain"
 	"safliq/backend/coingecko"
-	"safliq/backend/meteora"
-	"safliq/backend/mintcheck"
 	"safliq/backend/pricing"
 )
 
@@ -24,14 +23,18 @@ var majors = map[string]bool{
 	"Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB": true, // USDT
 }
 
+// tokenSide says which side of the pool is the long-tail token.
+func tokenSide(p coingecko.Pool) (side, mint string) {
+	if majors[p.BaseMint()] && !majors[p.QuoteMint()] {
+		return "quote", p.QuoteMint()
+	}
+	return "base", p.BaseMint()
+}
+
 type Deps struct {
 	CG     *coingecko.Client
-	Mints  *mintcheck.Checker
-	Fees   *meteora.Client
+	Chain  *chain.Client
 	Params pricing.Params
-	// DiagAllowHoneypotUnknown is for cmd/gate analysis only: it treats
-	// is_honeypot == "unknown" as not blocking. Never set it in the API.
-	DiagAllowHoneypotUnknown bool
 	// OwnHistory caps how far back the pool's own minute candles go.
 	OwnHistory time.Duration
 	Now        func() time.Time
@@ -58,8 +61,9 @@ type View struct {
 	TokenSide  string // "base" or "quote": which side of the pool the token is
 	Symbol     string
 	Token      *coingecko.TokenInfo
-	Mint       *mintcheck.Result
-	Fee        *meteora.Fee
+	Mint       *chain.Mint
+	Pair       *chain.LbPair
+	MarketHrs  string // market-hours coin category, "" if none (SPEC 6.1)
 	Series     pricing.Series
 	SeriesProv coingecko.Provenance
 	CandleHrs  float64
@@ -87,59 +91,57 @@ func (d *Deps) Load(ctx context.Context, addr string) (*View, error) {
 func (d *Deps) Build(ctx context.Context, p coingecko.Pool) *View {
 	now := d.now()
 	v := &View{Pool: p, Numbers: map[string]Sourced{}}
-	v.TokenSide, v.TokenMint = "base", p.BaseMint()
-	if majors[p.BaseMint()] && !majors[p.QuoteMint()] {
-		v.TokenSide, v.TokenMint = "quote", p.QuoteMint()
-	}
+	v.TokenSide, v.TokenMint = tokenSide(p)
 	v.AgeHours = now.Sub(p.PoolCreatedAt).Hours()
 	put := func(k string, val float64, prov coingecko.Provenance) {
 		v.Numbers[k] = Sourced{Value: val, Source: prov.Source, AsOf: prov.AsOf}
 	}
 	fail := func(what string, err error) { v.Errors = append(v.Errors, fmt.Sprintf("%s: %v", what, err)) }
 
-	// Token info (hard blocks and rug flags).
+	// Token info (honeypot, holders, coin id).
 	if t, err := d.CG.TokenInfo(ctx, v.TokenMint); err != nil {
 		fail("token info", err)
 	} else {
 		v.Token = &t
 		v.Symbol = t.Symbol
 	}
-	// Mint extensions over mainnet RPC (read only).
-	if r, err := d.Mints.Check(ctx, v.TokenMint, false); err != nil {
+	// Mint account over mainnet RPC (read only): authorities, extensions.
+	if r, err := d.Chain.Mint(ctx, v.TokenMint, false); err != nil {
 		fail("mint account", err)
 	} else {
 		v.Mint = &r
 	}
-	safety := pricing.TokenSafety{}
+	safety := pricing.TokenSafety{MintAccountSource: "solana mainnet getAccountInfo " + v.TokenMint}
 	if v.Token != nil {
-		safety.FreezeAuthority, safety.IsHoneypot, safety.TokenInfoSource = v.Token.FreezeAuthority, v.Token.IsHoneypot, v.Token.Prov.Source
+		safety.IsHoneypot, safety.TokenInfoSource = v.Token.IsHoneypot, v.Token.Prov.Source
 	}
 	if v.Mint != nil {
-		safety.MintChecked, safety.TransferFee, safety.TransferHook, safety.MintAccountSource = true, v.Mint.TransferFee, v.Mint.TransferHook, v.Mint.Source
+		safety.MintChecked, safety.FreezeAuthority = true, v.Mint.HasFreezeAuthority()
+		safety.TransferFee, safety.TransferHook = v.Mint.TransferFee, v.Mint.TransferHook
 	}
-	if v.Token != nil || v.Mint != nil {
-		v.Blocks = pricing.HardBlocks(safety)
-	}
-	if d.DiagAllowHoneypotUnknown {
-		kept := v.Blocks[:0]
-		for _, b := range v.Blocks {
-			if !(b.Code == "honeypot" && safety.IsHoneypot != nil && *safety.IsHoneypot == "unknown") {
-				kept = append(kept, b)
-			}
-		}
-		v.Blocks = kept
-	}
+	v.Blocks = pricing.HardBlocks(safety)
 	if v.Blocked() {
 		// A blocked token never gets a quote (invariant 10): stop here.
 		return v
 	}
 
-	// Fee rate (see package meteora for why it is not from CoinGecko).
-	if f, err := d.Fees.PoolFee(ctx, p.Address); err != nil {
-		fail("fee rate", err)
+	// Market hours (SPEC 6.1): from the coin's CoinGecko categories. A token
+	// with no CoinGecko coin id has no categories to check.
+	if v.Token != nil && v.Token.CoinID != nil && *v.Token.CoinID != "" {
+		if co, err := d.CG.Coin(ctx, *v.Token.CoinID); err != nil {
+			fail("coin categories", err)
+		} else {
+			v.MarketHrs = pricing.MarketHours(co.Categories)
+		}
+	}
+
+	// Pool parameters from the mainnet lb_pair account (SPEC 3.2).
+	if lp, err := d.Chain.LbPair(ctx, p.Address); err != nil {
+		fail("lb_pair", err)
 	} else {
-		v.Fee = &f
-		v.Numbers["fee_rate"] = Sourced{Value: f.Rate(), Source: f.Source, AsOf: f.AsOf}
+		v.Pair = &lp
+		v.Numbers["fee_rate"] = Sourced{Value: lp.BaseFee(), Source: lp.Source, AsOf: lp.AsOf}
+		v.Numbers["bin_step"] = Sourced{Value: float64(lp.BinStep), Source: lp.Source, AsOf: lp.AsOf}
 	}
 
 	// Pool info: the single-pool endpoint has the quote-side reserve.
@@ -192,9 +194,12 @@ func (d *Deps) Build(ctx context.Context, p coingecko.Pool) *View {
 	put("age_hours", v.AgeHours, info.Prov)
 
 	m := pricing.Market{P0: p0, TVLUSD: tvl.V, Volume24hUSD: vol24.V, Volume6hUSD: vol6.V,
-		AgeHours: v.AgeHours, QuoteReserveUSD: info.QuoteTokenLiquidityUSD.V}
-	if v.Fee != nil {
-		m.FeeRate = v.Fee.Rate()
+		QuoteReserveUSD: info.QuoteTokenLiquidityUSD.V}
+	if v.Pair != nil {
+		m.FeeRate = v.Pair.BaseFee()
+	}
+	if v.Mint != nil {
+		m.MintAuthority = v.Mint.HasMintAuthority()
 	}
 	if info.NetBuyVolume.H1.Valid {
 		x := info.NetBuyVolume.H1.V
@@ -202,18 +207,13 @@ func (d *Deps) Build(ctx context.Context, p coingecko.Pool) *View {
 		put("net_buy_1h_usd", x, info.Prov)
 	}
 	if v.Token != nil {
-		m.MintAuthority = v.Token.MintAuthority
-		if v.Token.GTScore.Valid {
-			x := v.Token.GTScore.V
-			m.GTScore = &x
-		}
 		if v.Token.Holders != nil && v.Token.Holders.Distribution.Top10.Valid {
 			x := v.Token.Holders.Distribution.Top10.V
 			m.Top10Pct = &x
 		}
 	}
 	v.Market = m
-	v.Ineligible = pricing.Ineligible(pp, tvl.V, vol24.V, v.AgeHours, v.CandleHrs)
+	v.Ineligible = pricing.Ineligible(pp, tvl.V, vol24.V, v.AgeHours, v.CandleHrs, v.MarketHrs)
 	return v
 }
 
@@ -222,7 +222,7 @@ func Spec(p pricing.Params, termHours float64, createdAt int64) pricing.WindowSp
 	s := 1 + float64(p.BinStepBps)/10_000
 	return pricing.WindowSpec{
 		TermSec: int64(termHours * 3600), StepSec: p.WindowStepSec, TWAPMinutes: p.TWAPMinutes,
-		DeadMin: p.DeadMinActive, CreatedAt: createdAt,
+		DeadAfter: p.DeadLookaheadSec, CreatedAt: createdAt,
 		MinAgeSec: int64(p.MinAgeHours * 3600), MinHistSec: int64(p.MinCandleHours * 3600),
 		MinVol24h: p.MinVolume24hUSD,
 		RangeLo:   math.Pow(s, -float64(p.BinsBelow)), RangeHi: math.Pow(s, float64(p.BinsAbove)),

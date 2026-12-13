@@ -30,6 +30,7 @@ type Cohort struct {
 	TermHours float64                `json:"term_hours"`
 	BuiltAt   time.Time              `json:"built_at"`
 	Scanned   int                    `json:"pools_scanned"`
+	Excluded  []string               `json:"excluded_market_hours"` // pools left out: asset with market hours (SPEC 6.1)
 	Pools     []CohortPool           `json:"pools"`
 	Windows   []pricing.CohortWindow `json:"windows"`
 	Sources   []string               `json:"sources"`
@@ -62,6 +63,8 @@ func DefaultCohortOptions() CohortOptions {
 // (SPEC 6.2). A pool enters the sample if its hourly candles ever show
 // $100k of volume in 24 hours (the volume rule of SPEC 6.1); its windows
 // then only start at times it met the candle-checkable eligibility rules.
+// Pools whose token has market hours are left out: they are out of scope
+// for cover (SPEC 6.1), so their history does not price in-scope pools.
 func (d *Deps) BuildCohort(ctx context.Context, termHours float64, o CohortOptions) (*Cohort, error) {
 	now := d.now()
 	c := &Cohort{TermHours: termHours, BuiltAt: now.UTC()}
@@ -113,12 +116,19 @@ func (d *Deps) BuildCohort(ctx context.Context, termHours float64, o CohortOptio
 	spec := Spec(d.Params, termHours, 0)
 	for i, k := range cands {
 		p := k.p
-		hc, _, err := d.CG.HourCandles(ctx, p.Address, "base", 1000, 0)
+		side, mint := tokenSide(p)
+		hc, _, err := d.CG.HourCandles(ctx, p.Address, side, 1000, 0)
 		if err != nil {
 			return nil, fmt.Errorf("cohort screen %s: %w", p.Address, err)
 		}
 		peak := peak24(hc)
 		if peak < d.Params.MinVolume24hUSD {
+			continue
+		}
+		if cat, err := d.marketHours(ctx, mint); err != nil {
+			return nil, fmt.Errorf("cohort market hours %s: %w", p.Address, err)
+		} else if cat != "" {
+			c.Excluded = append(c.Excluded, p.Address+" "+p.Name+" ("+cat+")")
 			continue
 		}
 		from := p.PoolCreatedAt.Unix()
@@ -127,7 +137,7 @@ func (d *Deps) BuildCohort(ctx context.Context, termHours float64, o CohortOptio
 		} else if lim := now.Add(-time.Duration(o.YoungDays) * 24 * time.Hour).Unix(); from < lim {
 			from = lim
 		}
-		cs, _, err := d.CG.MinuteCandles(ctx, p.Address, "base", from, now.Unix())
+		cs, _, err := d.CG.MinuteCandles(ctx, p.Address, side, from, now.Unix())
 		if err != nil {
 			return nil, fmt.Errorf("cohort candles %s: %w", p.Address, err)
 		}
@@ -150,8 +160,24 @@ func (d *Deps) BuildCohort(ctx context.Context, termHours float64, o CohortOptio
 			o.Log("cohort: screened %d/%d, kept %d pools, %d windows", i+1, len(cands), len(c.Pools), len(c.Windows))
 		}
 	}
-	o.Log("cohort: kept %d of %d pools, %d windows", len(c.Pools), len(cands), len(c.Windows))
+	o.Log("cohort: kept %d of %d pools, %d windows, %d left out for market hours", len(c.Pools), len(cands), len(c.Windows), len(c.Excluded))
 	return c, nil
+}
+
+// marketHours returns the token's market-hours category, or "".
+func (d *Deps) marketHours(ctx context.Context, mint string) (string, error) {
+	t, err := d.CG.TokenInfo(ctx, mint)
+	if err != nil {
+		return "", err
+	}
+	if t.CoinID == nil || *t.CoinID == "" {
+		return "", nil
+	}
+	co, err := d.CG.Coin(ctx, *t.CoinID)
+	if err != nil {
+		return "", err
+	}
+	return pricing.MarketHours(co.Categories), nil
 }
 
 func peak24(hc []coingecko.Candle) float64 {

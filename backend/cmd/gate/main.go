@@ -1,6 +1,8 @@
 // Command gate is gate G0 (SPEC 6.9): about 30 real trending and new
 // Meteora DLMM pools, with fee APR, premium and net APR after cover at
-// X = 20/30/40%. Every number is from mainnet CoinGecko data.
+// X = 20/30/40%, and the cost breakdown per pool (fair premium, surcharge,
+// margin, entry cost, each as APR). Market numbers are mainnet CoinGecko
+// data; base fee and mint data are mainnet accounts read over RPC.
 //
 //	cd backend && set -a && . ./.env && set +a && go run ./cmd/gate
 package main
@@ -19,10 +21,9 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"safliq/backend/chain"
 	"safliq/backend/coingecko"
 	"safliq/backend/market"
-	"safliq/backend/meteora"
-	"safliq/backend/mintcheck"
 	"safliq/backend/pricing"
 )
 
@@ -31,10 +32,9 @@ func main() {
 	term := flag.Float64("term", 24, "term in hours")
 	k2 := flag.Float64("k2", 0.2, "K2 as a fraction of P0")
 	amount := flag.Float64("amount", 1000, "LP amount in USD")
+	hold := flag.Float64("hold", 7, "holding period H in days (SPEC 6.5; Explore assumes 7)")
 	out := flag.String("out", "data/gate.json", "JSON output")
-	diagHP := flag.Bool("diag-honeypot-unknown", false, "DIAGNOSTIC ONLY: do not block is_honeypot == \"unknown\" (SPEC 6.1 blocks it)")
-	deadMin := flag.Int("dead-min", 3, "dead-pool rule: minimum active bars of the last 15 (SPEC 5.4: 3; 0 = rule off, DIAGNOSTIC)")
-	cohortFile := flag.String("cohort", "", "cohort cache file (default data/cohort_<term>h.json)")
+	cohortFile := flag.String("cohort", "", "cohort cache file (default data/cohort_<term>h_v2.json)")
 	flag.Parse()
 
 	ctx := context.Background()
@@ -45,14 +45,7 @@ func main() {
 	defer cg.Close()
 	params := pricing.Defaults()
 	params.K2Frac = *k2
-	params.DeadMinActive = *deadMin
-	if *deadMin != 3 {
-		fmt.Printf("DIAGNOSTIC RUN: dead-pool rule uses %d active bars of 15 (SPEC 5.4: 3).\n", *deadMin)
-	}
-	d := &market.Deps{CG: cg, Mints: mintcheck.New(os.Getenv("MAINNET_RPC_URL")), Fees: meteora.New(), Params: params, DiagAllowHoneypotUnknown: *diagHP}
-	if *diagHP {
-		fmt.Println("DIAGNOSTIC RUN: is_honeypot == \"unknown\" is NOT treated as a block. This departs from SPEC 6.1.")
-	}
+	d := &market.Deps{CG: cg, Chain: chain.New(os.Getenv("MAINNET_RPC_URL")), Params: params}
 
 	// Pool list: Meteora DLMM pools from trending, then new ones.
 	var list []coingecko.Pool
@@ -106,7 +99,7 @@ func main() {
 
 	cf := *cohortFile
 	if cf == "" {
-		cf = filepath.Join("data", fmt.Sprintf("cohort_%gh_dead%d.json", *term, *deadMin))
+		cf = filepath.Join("data", fmt.Sprintf("cohort_%gh_v2.json", *term))
 	}
 	co := market.DefaultCohortOptions()
 	co.Log = func(f string, a ...any) { fmt.Printf(f+"\n", a...) }
@@ -120,7 +113,28 @@ func main() {
 			deadPools++
 		}
 	}
-	fmt.Printf("cohort: %d pools scanned, %d kept, %d with dead windows, %d windows\n\n", cohort.Scanned, len(cohort.Pools), deadPools, len(cohort.Windows))
+	deadW := 0
+	byAge := map[int][2]int{}
+	for _, w := range cohort.Windows {
+		a := byAge[pricing.AgeBucket(w.AgeHours)]
+		a[0]++
+		if w.Dead {
+			deadW++
+			a[1]++
+		}
+		byAge[pricing.AgeBucket(w.AgeHours)] = a
+	}
+	fmt.Printf("cohort: %d pools scanned, %d kept, %d left out (market hours), %d with dead windows, %d windows (%d dead)\n",
+		cohort.Scanned, len(cohort.Pools), len(cohort.Excluded), deadPools, len(cohort.Windows), deadW)
+	for b, name := range []string{"<1d", "1-3d", "3-14d", ">14d"} {
+		a := byAge[b]
+		share := 0.0
+		if a[0] > 0 {
+			share = float64(a[1]) / float64(a[0])
+		}
+		fmt.Printf("  age %-5s windows %6d  dead %5.1f%%\n", name, a[0], share*100)
+	}
+	fmt.Println()
 
 	xs := []float64{0.20, 0.30, 0.40}
 	type row struct {
@@ -152,8 +166,8 @@ func main() {
 		default:
 			r.Status = "Eligible"
 		}
-		if v.Fee != nil {
-			r.FeeRate = v.Fee.Rate()
+		if v.Pair != nil {
+			r.FeeRate = v.Pair.BaseFee()
 		}
 		if r.Status == "Eligible" {
 			own := v.OwnWindows(params, *term)
@@ -161,7 +175,7 @@ func main() {
 			coh, rule := pricing.SelectCohort(cohort.Windows, ageB, tvlB, params.CohortMinWindows)
 			r.NOwn, r.NCohort, r.CohortRule = len(own), len(coh), rule
 			for _, x := range xs {
-				q, err := pricing.Price(params, v.Market, pricing.Request{AmountUSD: *amount, X: x, TermHours: *term}, own, coh)
+				q, err := pricing.Price(params, v.Market, pricing.Request{AmountUSD: *amount, X: x, TermHours: *term, HoldDays: *hold}, own, coh)
 				key := fmt.Sprintf("%.0f", x*100)
 				if err != nil {
 					r.Errors[key] = err.Error()
@@ -220,6 +234,31 @@ func main() {
 	}
 	tw.Flush()
 
+	// Cost breakdown (SPEC 6.9 rerun report), each as APR.
+	fmt.Printf("\nCost breakdown, each as APR (premium over T = %gh annualized; entry cost over H = %g days):\n", *term, *hold)
+	tw = tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', tabwriter.AlignRight)
+	fmt.Fprintln(tw, "pool\ttoken\tX\tfee APR\tfair\tsurcharge\tmargin\tfloor\tentry cost\tnet APR\tP(pay)\tdead share\trug flags\t")
+	for _, r := range rows {
+		if r.Status != "Eligible" {
+			continue
+		}
+		name := r.Name
+		if len(name) > 22 {
+			name = name[:22]
+		}
+		for _, x := range []string{"20", "30", "40"} {
+			q := r.Quotes[x]
+			if q == nil {
+				fmt.Fprintf(tw, "%s\t%s\t%s%%\t%s\t\t\t\t\t\t\t\t\t\t\n", name, r.Token, x, trim(r.Errors[x], 40))
+				continue
+			}
+			fmt.Fprintf(tw, "%s\t%s\t%s%%\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%.2f\t%.2f\t%s\t\n", name, r.Token, x,
+				pct(q.FeeAPR), pct(q.FairAPR), pct(q.RugAPR), pct(q.MarginAPR), pct(q.FloorAPR), pct(q.EntryAPR), pct(q.NetAPR),
+				q.PayoutProb, q.DeadShare, strings.Join(q.RugFlags, ","))
+		}
+	}
+	tw.Flush()
+
 	share := 0.0
 	if eligN > 0 {
 		share = float64(passN) / float64(eligN)
@@ -228,11 +267,11 @@ func main() {
 	if eligN > 0 && share >= 0.20 {
 		verdict = "PASS"
 	}
-	fmt.Printf("\nG0 (term %gh, K2 = %.1f*P0, $%.0f): %d of %d eligible pools have net APR > 0 at some X = %.0f%%. Rule: >= 20%%. %s\n",
-		*term, *k2, *amount, passN, eligN, share*100, verdict)
+	fmt.Printf("\nG0 (term %gh, H = %g days, K2 = %.1f*P0, $%.0f): %d of %d eligible pools have net APR > 0 at some X = %.0f%%. Rule: >= 20%%. %s\n",
+		*term, *hold, *k2, *amount, passN, eligN, share*100, verdict)
 
 	_ = os.MkdirAll(filepath.Dir(*out), 0o755)
-	b, _ := json.MarshalIndent(map[string]any{"term_hours": *term, "k2_frac": *k2, "amount_usd": *amount, "at": time.Now().UTC(),
+	b, _ := json.MarshalIndent(map[string]any{"term_hours": *term, "hold_days": *hold, "k2_frac": *k2, "excluded_market_hours": cohort.Excluded, "amount_usd": *amount, "at": time.Now().UTC(),
 		"rows": rows, "pass": passN, "eligible": eligN, "verdict": verdict, "cohort_pools": len(cohort.Pools), "cohort_windows": len(cohort.Windows)}, "", " ")
 	if err := os.WriteFile(*out, b, 0o644); err != nil {
 		log.Fatal(err)

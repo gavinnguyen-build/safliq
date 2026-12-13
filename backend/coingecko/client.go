@@ -27,6 +27,7 @@ const DefaultBaseURL = "https://pro-api.coingecko.com/api/v3"
 const (
 	TTLPoolInfo  = 30 * time.Second
 	TTLTokenInfo = 10 * time.Minute
+	TTLCoin      = 6 * time.Hour    // coin categories change rarely
 	TTLList      = 60 * time.Second // trending, new pools and megafilter pages
 	TTLTrades    = 30 * time.Second
 	TTLPrice     = 10 * time.Second
