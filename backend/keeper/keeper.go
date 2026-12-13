@@ -318,10 +318,11 @@ func (k *Keeper) settleRounds(ctx context.Context) error {
 	}
 	now := time.Now().Unix()
 	for _, r := range rs {
-		if r.Status != onchain.RoundOpen || now < r.CloseTS+90 {
+		step := roundStep(r, now)
+		if step == stepNone {
 			continue
 		}
-		if r.PricePostedAt == 0 && now < r.CloseTS+3600 {
+		if step == stepPostAndSettle {
 			first := ""
 			if m := k.Meta(r.Address.String()); m != nil {
 				first = market.RangePool(m.RangeSource)
@@ -386,7 +387,7 @@ func (k *Keeper) settleCovers(ctx context.Context) error {
 	}
 	now := time.Now().Unix()
 	for _, c := range cs {
-		if c.Status != onchain.StatusActive || now < c.ExpiryTS+90 {
+		if coverStep(c, now, true) == stepNone {
 			continue
 		}
 		m, ok := k.marketByAddr(c.Market)
@@ -398,7 +399,7 @@ func (k *Keeper) settleCovers(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if !have {
+		if coverStep(c, now, have) == stepPostAndSettle {
 			var st market.Settlement
 			if m.Replay {
 				// SPEC 12: the replay market settles on the recorded window,

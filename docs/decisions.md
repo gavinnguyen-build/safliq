@@ -26,3 +26,18 @@ Autonomous decisions taken under the CLAUDE.md autonomy rule (user decision 2026
 ## 2026-12-13 — Devnet markets
 - Choice: tSOL, tJUP, tcbBTC (Core, Predict on; cover 24h capped at $100 per market on-chain too) and tTWO (TWO/SOL, Emerging, cover 6h). Established gets no cover.
 - Reason: Predict on SOL + 2 tokens (cut order floor); one Emerging pool so the validated 6h cover can be shown; Core caps follow SPEC 6.8 run 2.
+
+## 2026-12-13 — Demo replay market (SPEC 12)
+- Window: cNFTs/SOL `H3ET4XxhUYyYyxPnuEWqrwfLTDYbUAGL6YC1YdsHXtQj`, 2026-09-29 22:19 to 2026-09-30 00:45 UTC (`deployments/replay.json`), found in the validation sample. Playback starts at 23:19 (the hour before is history), when the 1h price change is +1.7%; the real drop starts at 23:23 and Cover paused triggers from then, exactly as live.
+- The replay prices from the pool's own recorded candles (the pool is the replay source); the token-level reference pools are not replayed. Settlement uses the same 15-minute TWAP and 60-minute no-trade rules on the recording.
+- The 10-minute term has no fitted model: it is priced with the 1h model (a longer tenor, higher expected loss: conservative), capped at $100 of coverage.
+- Pool TVL and reserves at the replayed time are not in OHLCV, so the replay plan shows no fee or entry-cost estimate rather than today's numbers.
+- Hard blocks still run on the live token (invariant 10).
+
+## 2026-12-13 — Predict reference pool must be trading
+- Choice: a round's P_ref and ranges come from the first reference pool that traded in the 15 minutes before open (not always the deepest); the round settles on that same pool first.
+- Reason: checked live: JUP's deepest reference pool (JUP/SOL Meteora) had no trade for 50 minutes, so its "TWAP" was a stale close carried forward.
+
+## 2026-12-13 — Recent empty minutes are not cached as "no trade"
+- Choice: minutes newer than 10 minutes are recorded as covered only up to the newest bar CoinGecko returned; older empty minutes are cached as before.
+- Reason: the 90 s candle lag assumed CoinGecko indexes every trade within 90 s; a missed bar would otherwise be cached as empty forever (a false "dead" signal). Cached ranges newer than 2h were dropped once so they refetch.
