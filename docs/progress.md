@@ -59,3 +59,6 @@ One entry per step (what shipped, what was cut, test results, links).
 
 ## 2026-12-14 — UI redone to match the design file
 Explore, Plan, Positions, Vault, Calibration rebuilt against `Safliq UI UX.html` (layout, sizes, colours taken from the file); Predict restyled in the same system. The wallet button is on every page. API adds a price series to active covers and daily flows / exposure / sfLP price to the vault. Checked: `tsc` clean, `go vet` + build OK, each page screenshotted against the design PNGs with no page errors; README screenshots refreshed.
+
+## 2026-12-14 — UI v2 from the updated design file
+Rebuilt all six screens against `Safliq UI UX (1).html` (adds a Predict screen). New API: `/api/rounds` returns per-token 60-minute price series and 24h change from CoinGecko. Checked: `tsc` clean, `go vet` + build OK, API restarted, every page screenshotted with no page errors; README screenshots refreshed. Deviations from the design are logged in decisions.md.

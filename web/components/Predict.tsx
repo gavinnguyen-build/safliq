@@ -2,15 +2,16 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
+import { useWalletModal } from "@solana/wallet-adapter-react-ui";
 import { PublicKey, Transaction } from "@solana/web3.js";
-import { ROUND_STATUS, fmtPx, fmtUsd, usdc, v3, type RoundRow } from "@/lib/safliq";
+import { fmtPx, fmtUsd, usdc, v3, type RoundRow, type PredictToken } from "@/lib/safliq";
 import { claimIx, placeBetIx } from "@/lib/tx";
 import { winnerPayout } from "@/lib/payout";
 import { Alert, PageHead, useApp } from "./Shell";
 
 function rangeLabel(edges: number[], i: number): string {
-  if (i === 0) return `< $${fmtPx(edges[0])}`;
-  if (i === 7) return `≥ $${fmtPx(edges[6])}`;
+  if (i === 0) return `Below $${fmtPx(edges[0])}`;
+  if (i === 7) return `Above $${fmtPx(edges[6])}`;
   return `$${fmtPx(edges[i - 1])} – $${fmtPx(edges[i])}`;
 }
 
@@ -19,11 +20,97 @@ function clock(s: number) {
   return `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 }
 
+const hhmm = (ts: number) => new Date(ts * 1000).toISOString().slice(11, 16);
+
+function hue(s: string): number {
+  let h = 0;
+  for (const c of s) h = (h * 31 + c.charCodeAt(0)) % 360;
+  return h;
+}
+
+// Payout per $1 if range i wins with `stake` added to it: the exact parimutuel
+// split (80% of the losing side pro rata, SPEC 6A / lib/payout.ts).
+function multiple(totals: number[], i: number, stake: number): number {
+  const s = BigInt(Math.max(1, Math.round(stake * 1e6)));
+  const W = BigInt(totals[i]) + s;
+  const L = BigInt(totals.reduce((a, b) => a + b, 0) - totals[i]);
+  return Number(winnerPayout(s, L, W)) / Number(s);
+}
+
+function Ladder({ row, tok, pick, setPick, stake, now }: { row: RoundRow; tok?: PredictToken; pick: number | null; setPick: (i: number) => void; stake: number; now: number }) {
+  const edges = row.meta!.edges_usd;
+  const totals = row.round.Totals;
+  const total = totals.reduce((a, b) => a + b, 0);
+  const hist = tok?.close_60m ?? [];
+  const last = tok?.price ?? row.meta!.p_ref_usd;
+  // The scale covers the ranges and the whole last hour, so no price is clipped.
+  const span = edges[6] - edges[0];
+  const lo = Math.min(edges[0] - span / 6, ...hist, last) - span / 20;
+  const hi = Math.max(edges[6] + span / 6, ...hist, last) + span / 20;
+  const Y = (p: number) => 2 + (1 - (Math.min(hi, Math.max(lo, p)) - lo) / (hi - lo)) * 292;
+  const X = (i: number) => (hist.length > 1 ? (i / (hist.length - 1)) * 500 : 500);
+  const path = hist.map((p, i) => (i ? "L" : "M") + X(i).toFixed(1) + " " + Y(p).toFixed(1)).join(" ");
+  // Ranges from the top (highest) down; band i spans [edges[i-1], edges[i]].
+  const band = (i: number) => {
+    const top = i === 7 ? 2 : Y(edges[i]) + 2;
+    const bot = i === 0 ? 294 : Y(edges[i - 1]) - 2;
+    return { top, h: Math.max(4, bot - top) };
+  };
+  return (
+    <svg viewBox="0 0 760 320" style={{ width: "100%", height: "auto", display: "block" }} role="img" aria-label="Price over the last hour and this round's ranges at close">
+      <title>{tok?.source ? `${tok.source} · as of ${new Date(tok.as_of!).toLocaleTimeString("en-US")}` : row.meta!.range_source}</title>
+      <defs>
+        <linearGradient id="pa" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#836EF9" stopOpacity=".34" /><stop offset="1" stopColor="#836EF9" stopOpacity="0" /></linearGradient>
+        <linearGradient id="pl" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stopColor="#5B3DE6" /><stop offset="1" stopColor="#DDD7FE" /></linearGradient>
+        <linearGradient id="fz" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stopColor="#836EF9" stopOpacity=".10" /><stop offset="1" stopColor="#836EF9" stopOpacity="0" /></linearGradient>
+      </defs>
+      <rect x="500" y="0" width="170" height="296" fill="url(#fz)" />
+      {edges.map((e, k) => (
+        <g key={k}>
+          <line x1="0" x2="670" y1={Y(e)} y2={Y(e)} stroke="#241B40" strokeDasharray="2 6" />
+          {Math.abs(Y(e) - Y(last)) > 13 && <text x="680" y={Y(e) + 4} fill="#6F6A8A" fontSize="10.5">${fmtPx(e)}</text>}
+        </g>
+      ))}
+      {Array.from({ length: 8 }, (_, i) => 7 - i).map((i) => {
+        const b = band(i);
+        const share = total > 0 ? totals[i] / total : 0;
+        const on = pick === i;
+        return (
+          <g key={i} onClick={() => setPick(i)} style={{ cursor: "pointer" }}>
+            <title>{`${rangeLabel(edges, i)} · ${fmtUsd(usdc(totals[i]))} staked`}</title>
+            <rect x="508" y={b.top} width="154" height={b.h} rx="8" fill="#836EF9" fillOpacity={on ? 0.55 : 0.08 + 0.4 * share} stroke={on ? "#B6A8FF" : "transparent"} strokeWidth="1.5" />
+            {b.h >= 14 && <text x="585" y={b.top + b.h / 2 + 4} fill={on ? "#F2F0FA" : "#C9BEFF"} fontSize="12" fontWeight="600" textAnchor="middle" style={{ pointerEvents: "none" }}>×{multiple(totals, i, stake).toFixed(2)}</text>}
+          </g>
+        );
+      })}
+      {hist.length > 1 && (
+        <>
+          <path d={path + " L500 296 L0 296 Z"} fill="url(#pa)" />
+          <path d={path} fill="none" stroke="url(#pl)" strokeWidth="2.4" strokeLinejoin="round" strokeLinecap="round" />
+        </>
+      )}
+      {hist.length <= 1 && <text x="250" y="150" fill="#7E7898" fontSize="12" textAnchor="middle">{tok?.error ? `Price history unavailable: ${tok.error}` : "Loading price history…"}</text>}
+      <line x1="500" x2="670" y1={Y(last)} y2={Y(last)} stroke="#DDD7FE" strokeOpacity=".5" strokeDasharray="1 4" />
+      <line x1="500" x2="500" y1="0" y2="296" stroke="#3A2C70" />
+      <line x1="670" x2="670" y1="0" y2="296" stroke="#3A2C70" strokeDasharray="3 4" />
+      <circle cx="500" cy={Y(last)} r="10" fill="#836EF9" opacity=".22" />
+      <circle cx="500" cy={Y(last)} r="4.5" fill="#F2F0FA" />
+      <rect x="676" y={Y(last) - 11} width="80" height="22" rx="11" fill="#836EF9" />
+      <text x="716" y={Y(last) + 4} fill="#0B0712" fontSize="11.5" fontWeight="700" textAnchor="middle">${fmtPx(last)}</text>
+      <text x="0" y="314" fill="#6F6A8A" fontSize="11">−60m</text>
+      <text x="500" y="314" fill="#A9A4C2" fontSize="11" textAnchor="middle">now</text>
+      <text x="670" y="314" fill="#A9A4C2" fontSize="11" textAnchor="middle">{now >= row.round.LockTS ? `close ${hhmm(row.round.CloseTS)}` : "close"}</text>
+    </svg>
+  );
+}
+
 export function Predict() {
   const app = useApp();
   const { connection } = useConnection();
   const wallet = useWallet();
+  const walletModal = useWalletModal();
   const [rows, setRows] = useState<RoundRow[]>([]);
+  const [tokens, setTokens] = useState<Record<string, PredictToken>>({});
   const [err, setErr] = useState("");
   const [sym, setSym] = useState("");
   const [pick, setPick] = useState<number | null>(null);
@@ -35,7 +122,7 @@ export function Predict() {
   const owner = wallet.publicKey?.toBase58();
   const load = useCallback(() => {
     v3.rounds(owner).then(
-      (r) => { setRows(r.rounds ?? []); setErr(""); setKeeper({ tick: r.keeper_last_tick, err: r.keeper_error }); },
+      (r) => { setRows(r.rounds ?? []); setTokens(r.tokens ?? {}); setErr(""); setKeeper({ tick: r.keeper_last_tick, err: r.keeper_error }); },
       (e) => setErr((e as Error).message),
     );
   }, [owner]);
@@ -49,9 +136,11 @@ export function Predict() {
   const syms = useMemo(() => [...new Set(rows.map((r) => r.meta?.symbol).filter(Boolean) as string[])].sort((a, b) => (a === "SOL" ? -1 : b === "SOL" ? 1 : a.localeCompare(b))), [rows]);
   const cur = sym || syms[0] || "";
   const mine = rows.filter((r) => r.meta?.symbol === cur).sort((a, b) => b.round.OpenTS - a.round.OpenTS);
-  const open = mine.find((r) => r.round.Status === 0 && now >= r.round.OpenTS && now < r.round.LockTS);
-  const measuring = mine.find((r) => r.round.Status === 0 && now >= r.round.LockTS);
-  const past = mine.filter((r) => r !== open);
+  const open = mine.find((r) => r.round.Status === 0 && now >= r.round.OpenTS && now < r.round.LockTS && r.meta);
+  const measuring = mine.find((r) => r.round.Status === 0 && now >= r.round.LockTS && r.meta);
+  const shown = open ?? measuring;
+  const past = mine.filter((r) => r !== open && r !== measuring);
+  const tok = tokens[cur];
 
   const bet = async () => {
     if (!open || pick === null || !wallet.publicKey || !app.cfg?.deployment) return;
@@ -78,107 +167,145 @@ export function Predict() {
     }
   };
 
+  const totals = shown?.round.Totals ?? [];
+  const total = totals.reduce((a, b) => a + b, 0);
+  const lands = open && pick !== null ? multiple(open.round.Totals, pick, stake) * stake : 0;
+  const myNow = (shown?.my_bets ?? []);
+
   return (
     <>
-      <PageHead
-        title="Predict"
-        right={<div className="sf-tabs" role="tablist">{syms.map((s) => <button key={s} className={s === cur ? "on" : ""} onClick={() => { setSym(s); setPick(null); }}>{s}</button>)}</div>}
-      />
-      <Alert tone="info" title="15-minute rounds on where the price closes">
-        Bets are open for the first 15 minutes; the result is the 5-minute TWAP of the token&apos;s reference pool from CoinGecko at close. Winners split 80% of the
-        losing stakes pro rata, 20% goes to the cover vault. No winner: every bet is refunded. Bets tagged <span className="sf-bot">BOT</span> come from the Safliq demo bettor.
-      </Alert>
+      <PageHead title="Predict" walletBtn />
       {err && <Alert tone="bad" title="Rounds unavailable">{err}</Alert>}
       {keeper.err && <Alert tone="warn" title="Keeper">{keeper.err}</Alert>}
 
-      {open && open.meta ? (
-        <section className="sf-panel">
-          <div className="sf-row" style={{ alignItems: "center" }}>
-            <h2>{cur} round · closes {new Date(open.round.CloseTS * 1000).toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" })}</h2>
-            <span>Betting closes in <b>{clock(open.round.LockTS - now)}</b></span>
-          </div>
-          <span className="sf-src" title={`${open.meta.range_source}\nas of ${new Date(open.meta.range_as_of).toLocaleString("en-US")}`}>
-            Reference ${fmtPx(open.meta.p_ref_usd)} · σ15 {(open.meta.sigma_15m * 100).toFixed(2)}% · ranges at P_ref·e^(kσ), k = −1.5…+1.5 · CoinGecko onchain OHLCV, as of {new Date(open.meta.range_as_of).toLocaleTimeString("en-US")}
-          </span>
-          <div className="sf-ranges">
-            {open.meta.edges_usd && Array.from({ length: 8 }, (_, i) => {
-              const t = usdc(open.round.Totals[i]);
-              const total = usdc(open.total);
-              const after = total + (pick === i ? stake : 0);
-              const myStake = (pick === i ? stake : 0);
-              const winIfHere = t + myStake > 0 ? Number(winnerPayout(BigInt(Math.round(myStake * 1e6)), BigInt(Math.round((after - t - myStake) * 1e6)), BigInt(Math.round((t + myStake) * 1e6)))) / 1e6 : 0;
-              return (
-                <button key={i} className={"sf-range" + (pick === i ? " on" : "")} onClick={() => setPick(i)}>
-                  <span className="p">{rangeLabel(open.meta!.edges_usd, i)}</span>
-                  <span className="o">{total > 0 ? (open.implied[i] * 100).toFixed(0) + "%" : "—"}</span>
-                  <span className="s">{fmtUsd(t)} staked{open.bot_stake[i] > 0 && <> · <span className="sf-bot">BOT</span> {fmtUsd(usdc(open.bot_stake[i]), 0)}</>}</span>
-                  {pick === i && myStake > 0 && <span className="s good">Pays {fmtUsd(winIfHere)} if it closes here (at current pools)</span>}
-                </button>
-              );
-            })}
-          </div>
-          <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
-            <div className="sf-amt" style={{ flex: "0 1 260px" }}>
-              <input type="number" min={1} value={stake} onChange={(e) => setStake(Math.max(0, Number(e.target.value) || 0))} style={{ fontSize: 28 }} aria-label="Stake" />
-              <span className="sf-token"><i>$</i>tUSDC</span>
-            </div>
-            <button className="sf-btn" style={{ flex: "1 1 200px" }} onClick={bet} disabled={!wallet.publicKey || pick === null || busy || stake < 1}>
-              {!wallet.publicKey ? "Connect wallet" : pick === null ? "Pick a range" : busy ? "Betting…" : `Bet ${fmtUsd(stake, 0)}`}
+      <div className="sf-tokchips">
+        {syms.map((s) => {
+          const t = tokens[s];
+          const h = hue(s);
+          const ch = t?.change_24h;
+          return (
+            <button key={s} className={s === cur ? "on" : ""} onClick={() => { setSym(s); setPick(null); }} title={t?.source ? `24h change of the reference pool · ${t.source}` : undefined}>
+              <span className="c" style={{ background: `linear-gradient(135deg,hsl(${h} 80% 80%),hsl(${(h + 60) % 360} 70% 62%))` }}>{s.slice(0, 1)}</span>
+              {s}
+              {ch !== undefined && <span style={{ fontWeight: 500, color: ch >= 0 ? "#7EF0BE" : "#FF9EAD" }}>{(ch >= 0 ? "+" : "−") + Math.abs(ch * 100).toFixed(1)}%</span>}
             </button>
-          </div>
-          <span className="sf-src" title={`Round account ${open.round.Address}`}>Pool {fmtUsd(usdc(open.total))} · round {open.round.Address.slice(0, 4)}…{open.round.Address.slice(-4)}</span>
-        </section>
-      ) : (
-        <section className="sf-panel">
-          <h2>{cur ? `No ${cur} round taking bets right now` : "No rounds yet"}</h2>
-          <span className="muted">
-            {measuring ? `The ${cur} round is measuring; it closes at ${new Date(measuring.round.CloseTS * 1000).toLocaleTimeString("en-US")}. ` : ""}
-            A new round opens on every 15-minute mark when the token&apos;s reference pool has TVL ≥ $250k and 24h volume ≥ $500k.
-            {keeper.tick && ` Keeper last tick ${new Date(keeper.tick).toLocaleTimeString("en-US")}.`}
-          </span>
-        </section>
-      )}
+          );
+        })}
+      </div>
 
-      <section className="sf-box" style={{ overflowX: "auto" }}>
-        <table className="sf-hist">
-          <thead><tr><th>Close</th><th>Status</th><th className="r">Pool</th><th>Result</th><th>Your bets</th></tr></thead>
-          <tbody>
-            {past.slice(0, 20).map((r) => {
+      <div className="sf-cols">
+        <div className="sf-colmain">
+          <section className="sf-panel" style={{ gap: 18 }}>
+            <div className="sf-row" style={{ alignItems: "flex-end", flexWrap: "wrap", gap: 16 }}>
+              <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                <span style={{ fontSize: 13, color: "#A9A4C2" }}>{cur || "…"} / USD{shown ? ` · round ${hhmm(shown.round.OpenTS)} UTC` : ""}</span>
+                <span style={{ fontSize: 40, fontWeight: 700, letterSpacing: "-0.03em", color: "#F2F0FA" }} title={tok?.source ? `Last closed minute · ${tok.source}` : undefined}>
+                  {tok?.price ? `$${fmtPx(tok.price)}` : shown ? `$${fmtPx(shown.meta!.p_ref_usd)}` : "—"}
+                </span>
+              </div>
+              {shown && (
+                <div className="sf-clock">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="13" r="8" /><path d="M12 9v4l2 2M9 3h6" /></svg>
+                  <div style={{ display: "flex", flexDirection: "column" }}>
+                    <span style={{ fontSize: 12, color: "#A9A4C2" }}>{open ? "Closes in" : "Settles in"}</span>
+                    <span style={{ fontSize: 22, fontWeight: 700, letterSpacing: "-0.02em" }}>{clock((open ? open.round.LockTS : shown.round.CloseTS) - now)}</span>
+                  </div>
+                </div>
+              )}
+            </div>
+            {shown ? (
+              <Ladder row={shown} tok={tok} pick={pick} setPick={(i) => open && setPick(i)} stake={stake} now={now} />
+            ) : (
+              <span className="muted">
+                {cur ? `No ${cur} round right now. ` : "No rounds yet. "}A new round opens on every 15-minute mark when the token&apos;s reference pool has TVL ≥ $250k and 24h volume ≥ $500k.
+                {keeper.tick && ` Keeper last tick ${new Date(keeper.tick).toLocaleTimeString("en-US")}.`}
+              </span>
+            )}
+          </section>
+
+          {shown && (
+            <section className="sf-box">
+              <div className="sf-rng head"><span>Range at close</span><span>Pool share</span><span className="r">Staked</span><span className="r">Payout</span></div>
+              {Array.from({ length: 8 }, (_, i) => 7 - i).map((i) => {
+                const share = total > 0 ? totals[i] / total : 0;
+                const on = pick === i;
+                const bot = shown.bot_stake[i];
+                return (
+                  <button key={i} type="button" className={"sf-rng" + (on ? " on" : "")} onClick={() => open && setPick(i)} disabled={!open}>
+                    <span style={{ fontWeight: 500 }}>{rangeLabel(shown.meta!.edges_usd, i)}</span>
+                    <span className="bar"><span style={{ width: `${(share * 100).toFixed(1)}%`, background: on ? "#836EF9" : "#3A2C70" }} /></span>
+                    <span className="r" style={{ color: "#D8D4EA" }}>
+                      {fmtUsd(usdc(totals[i]), 0)}
+                      {bot > 0 && <span className="sf-bot" title={`${fmtUsd(usdc(bot), 0)} from the Safliq demo bettor`} style={{ marginLeft: 6 }}>BOT</span>}
+                    </span>
+                    <span className="r" style={{ fontWeight: 600, color: "#DDD7FE" }} title={`Payout per $1 if it closes here, with your ${fmtUsd(stake, 0)} added, at current pools`}>×{multiple(totals, i, stake).toFixed(2)}</span>
+                  </button>
+                );
+              })}
+              <span className="sf-src" style={{ padding: "12px 22px 16px", display: "block" }} title={shown.meta!.range_source}>
+                Ranges at P_ref·e^(kσ), k = −1.5…+1.5, σ15 {(shown.meta!.sigma_15m * 100).toFixed(2)}%. Settled on the 5-minute TWAP of the token&apos;s reference pool from CoinGecko. Winners split 80% of the losing stakes, 20% goes to the cover vault; no winner: every bet is refunded. <span className="sf-bot">BOT</span> = Safliq demo bettor.
+              </span>
+            </section>
+          )}
+        </div>
+
+        <aside className="sf-aside">
+          <section className="sf-side-card" style={{ gap: 0 }}>
+            <div style={{ padding: "22px 24px", borderBottom: "1px solid #1A1430", display: "flex", flexDirection: "column", gap: 4 }}>
+              <span style={{ fontSize: 13, color: "#A9A4C2" }}>Your pick</span>
+              <span style={{ fontSize: 22, fontWeight: 700, letterSpacing: "-0.02em" }}>{shown && pick !== null ? rangeLabel(shown.meta!.edges_usd, pick) : open ? "Pick a range" : "Betting closed"}</span>
+              {myNow.length > 0 && <span className="sf-src">This round: {myNow.map((b) => `${fmtUsd(usdc(b.Amount), 0)} on ${rangeLabel(shown!.meta!.edges_usd, b.Range)}`).join(", ")}</span>}
+            </div>
+            <div style={{ padding: "20px 24px", display: "flex", flexDirection: "column", gap: 10, borderTop: 0 }}>
+              <div className="sf-row"><label htmlFor="stake">Stake</label><span>Balance {app.usdc === null ? "—" : app.usdc.toLocaleString("en-US", { maximumFractionDigits: 2 })}</span></div>
+              <div className="sf-amt">
+                <input id="stake" type="number" min={1} value={stake} onChange={(e) => setStake(Math.max(0, Number(e.target.value) || 0))} />
+                <span className="sf-token"><i>$</i>tUSDC</span>
+              </div>
+            </div>
+            <div style={{ padding: "20px 24px", display: "flex", justifyContent: "space-between", alignItems: "flex-end" }}>
+              <span style={{ fontSize: 13, color: "#A9A4C2" }}>If it lands</span>
+              <span style={{ fontSize: 32, fontWeight: 700, letterSpacing: "-0.03em", color: lands > 0 ? "#6EE7B0" : "#4A4466" }} title="At current pools; the final split uses the pools at close">{lands > 0 ? fmtUsd(lands) : "—"}</span>
+            </div>
+            <div style={{ padding: "0 24px 24px", borderTop: 0 }}>
+              <button className="sf-btn" onClick={wallet.publicKey ? bet : () => walletModal.setVisible(true)}
+                disabled={wallet.publicKey ? !open || pick === null || busy || stake < 1 : false}>
+                {!wallet.publicKey ? "Connect wallet" : !open ? "Betting closed" : pick === null ? "Pick a range" : busy ? "Placing…" : "Place"}
+              </button>
+            </div>
+          </section>
+
+          <section className="sf-box">
+            <h2>Last rounds</h2>
+            {past.slice(0, 8).map((r) => {
               const st = r.round.Status;
-              const measuringNow = st === 0 && now >= r.round.LockTS;
+              const refund = st === 2 || st === 3;
+              const win = st === 1 && r.meta ? rangeLabel(r.meta.edges_usd, r.round.Winner) : refund ? "Refunded" : now >= r.round.LockTS ? "Measuring" : "—";
+              const mineHere = r.my_bets ?? [];
+              let res = 0;
+              for (const b of mineHere) {
+                if (st === 1 && b.Range === r.round.Winner) res += usdc(Number(winnerPayout(BigInt(b.Amount), BigInt(r.round.Losing), BigInt(r.round.Winning)))) - usdc(b.Amount);
+                else if (st === 1) res -= usdc(b.Amount);
+              }
+              const claimable = mineHere.filter((b) => !b.Claimed && ((st === 1 && b.Range === r.round.Winner) || refund));
               return (
-                <tr key={r.round.Address}>
-                  <td className="d" style={{ whiteSpace: "nowrap" }}>{new Date(r.round.CloseTS * 1000).toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false })}</td>
-                  <td><span className={"sf-status " + (measuringNow ? "warn" : st === 1 ? "ok" : "na")}>{measuringNow ? "Measuring" : st === 2 ? "Refunded" : ROUND_STATUS[st]}</span></td>
-                  <td className="r">{fmtUsd(usdc(r.total))}{r.bot_stake.some((x) => x > 0) && <> <span className="sf-bot">BOT</span></>}</td>
-                  <td>
-                    {st === 1 && r.meta && <>Closed ${fmtPx(r.meta.settlement?.price_usd ?? r.round.Price / 1e12)} → {rangeLabel(r.meta.edges_usd, r.round.Winner)}</>}
-                    {st === 2 && "No bet on the winning range: all refunded"}
-                    {st === 3 && "No price within 1h: all refunded"}
-                    {r.meta?.settlement && <small className="sf-src" title={`${r.meta.settlement.source}\n${r.meta.settlement.evidence}`}> · 5-min TWAP, CoinGecko</small>}
-                  </td>
-                  <td>
-                    {(r.my_bets ?? []).map((b) => {
-                      const won = st === 1 && b.Range === r.round.Winner;
-                      const refund = st === 2 || st === 3;
-                      const amt = won ? usdc(Number(winnerPayout(BigInt(b.Amount), BigInt(r.round.Losing), BigInt(r.round.Winning)))) : refund ? usdc(b.Amount) : 0;
-                      return (
-                        <div key={b.Address} style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                          <span>{fmtUsd(usdc(b.Amount))} on #{b.Range + 1}</span>
-                          {(won || refund) && !b.Claimed && <button className="sf-btn sm" onClick={() => claim(r, b.Address)}>Claim {fmtUsd(amt)}</button>}
-                          {b.Claimed && <span className="good">claimed</span>}
-                          {st === 1 && !won && <span className="muted">lost</span>}
-                        </div>
-                      );
-                    })}
-                  </td>
-                </tr>
+                <div key={r.round.Address} className="sf-lastr" title={r.meta?.settlement ? `${r.meta.settlement.source}\n${r.meta.settlement.evidence}` : `Round ${r.round.Address}`}>
+                  <span style={{ color: "#A9A4C2" }}>{hhmm(r.round.CloseTS)}</span>
+                  <span style={{ fontWeight: 500, color: refund ? "#A9A4C2" : undefined }}>{win}</span>
+                  {claimable.length > 0 ? (
+                    <button className="sf-mini" style={{ marginRight: 0 }} onClick={() => claimable.forEach((b) => claim(r, b.Address))}>Claim</button>
+                  ) : mineHere.length > 0 && st === 1 ? (
+                    <span style={{ color: res >= 0 ? "#6EE7B0" : "#FF9EAD" }}>{(res >= 0 ? "+" : "−") + fmtUsd(Math.abs(res), 0)}</span>
+                  ) : (
+                    <span style={{ color: "#C9BEFF" }} title="Total staked in the round">{fmtUsd(usdc(r.total), 0)}{r.bot_stake.some((x) => x > 0) && <span className="sf-bot" style={{ marginLeft: 6 }}>BOT</span>}</span>
+                  )}
+                </div>
               );
             })}
-            {past.length === 0 && <tr><td colSpan={5} className="muted">No past rounds.</td></tr>}
-          </tbody>
-        </table>
-      </section>
+            {past.length === 0 && <div className="sf-lastr"><span className="muted">No past rounds.</span></div>}
+          </section>
+        </aside>
+      </div>
     </>
   );
 }

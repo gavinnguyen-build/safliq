@@ -587,7 +587,64 @@ func (s *Server) roundsList(w http.ResponseWriter, r *http.Request) {
 		out = append(out, map[string]any{"round": x, "meta": k.Meta(x.Address.String()), "total": total, "implied": implied, "bot_stake": botStake, "my_bets": myBets,
 			"source": "devnet program account " + x.Address.String()})
 	}
-	writeJSON(w, map[string]any{"rounds": out, "as_of": time.Now().UTC(), "keeper_last_tick": k.LastTick, "keeper_error": k.LastErr})
+	writeJSON(w, map[string]any{"rounds": out, "tokens": s.predictTokenSeries(r.Context(), rs), "as_of": time.Now().UTC(), "keeper_last_tick": k.LastTick, "keeper_error": k.LastErr})
+}
+
+// predictTokenSeries: for each Predict token, the last 60 one-minute closes
+// and the 24h change of the reference pool its latest round was ranged on
+// (CoinGecko onchain OHLCV, the same candles settlement uses). Errors are
+// returned per token, never replaced by a number.
+func (s *Server) predictTokenSeries(ctx context.Context, rs []onchain.Round) map[string]any {
+	k := s.V3.Keeper
+	out := map[string]any{}
+	now := time.Now().Unix()
+	for _, x := range rs {
+		m := k.Meta(x.Address.String())
+		if m == nil || out[m.Symbol] != nil {
+			continue
+		}
+		pool := market.RangePool(m.RangeSource)
+		if pool == "" {
+			continue
+		}
+		cs, prov, err := s.Deps.CG.MinuteCandles(ctx, pool, m.Mint, now-86400-120, now)
+		if err != nil {
+			out[m.Symbol] = map[string]any{"error": err.Error()}
+			continue
+		}
+		var closes []float64
+		var ts []int64
+		for _, c := range cs {
+			if c.Close > 0 {
+				closes = append(closes, c.Close)
+				ts = append(ts, c.TS)
+			}
+		}
+		if len(closes) < 2 {
+			out[m.Symbol] = map[string]any{"error": "no candles yet", "source": prov.Source}
+			continue
+		}
+		last := closes[len(closes)-1]
+		var dayAgo float64
+		for i, t := range ts {
+			if t >= ts[len(ts)-1]-86400 {
+				dayAgo = closes[i]
+				break
+			}
+		}
+		var hour []float64
+		for i, t := range ts {
+			if t > ts[len(ts)-1]-3600 {
+				hour = append(hour, closes[i])
+			}
+		}
+		row := map[string]any{"price": last, "close_60m": hour, "last_ts": ts[len(ts)-1], "source": prov.Source, "as_of": prov.AsOf}
+		if dayAgo > 0 && ts[len(ts)-1]-ts[0] >= 86400-600 {
+			row["change_24h"] = last/dayAgo - 1
+		}
+		out[m.Symbol] = row
+	}
+	return out
 }
 
 func (s *Server) allBets(ctx context.Context) (map[string][]onchain.Bet, error) {

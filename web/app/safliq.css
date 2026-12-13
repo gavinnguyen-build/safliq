@@ -335,3 +335,37 @@ input[type=range] { accent-color: var(--brand); width: 100%; }
 .sf-lrbar .fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 5px; }
 .sf-lrscale { position: relative; height: 14px; font-size: 11px; color: var(--dim); }
 .sf-lrscale span { position: absolute; }
+
+/* Plan v2 (design: Insurance slider, Cover for ladder) */
+.sf-ins { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; color: var(--text); }
+.sf-row.small.dim { font-size: 12px; color: var(--dim); }
+.sf-switch { position: relative; width: 30px; height: 18px; border-radius: 999px; border: 1px solid #2e2350; background: #16102b; cursor: pointer; padding: 0; }
+.sf-switch i { position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--dim); transition: left .15s; }
+.sf-switch.on { background: var(--brand); border-color: var(--brand); }
+.sf-switch.on i { left: 14px; background: #0b0712; }
+.sf-switch:disabled { opacity: .4; cursor: not-allowed; }
+.sf-tierchip { height: 24px; padding: 0 10px; border-radius: 999px; background: #16102b; border: 1px solid #2e2350; display: inline-flex; align-items: center; font-size: 12px; color: #c9beff; }
+.sf-seg.ladder { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 4px; border-radius: 14px; background: var(--bg); border: 1px solid var(--line); gap: 0; }
+.sf-seg.ladder button { height: 44px; border: 0; border-radius: 10px; background: transparent; color: var(--muted); font: 600 15px Satoshi, sans-serif; display: flex; align-items: center; justify-content: center; gap: 6px; cursor: default; }
+.sf-seg.ladder button.on { background: var(--brand); color: #0b0712; }
+.sf-seg.ladder button.locked { color: #4a4466; cursor: not-allowed; }
+.sf-hold { display: inline-flex; align-items: center; gap: 2px; margin-top: 6px; font-size: 12px; color: var(--dim); }
+.sf-hold button { height: 22px; padding: 0 7px; border: 0; border-radius: 6px; background: transparent; color: var(--dim); font: 500 12px Satoshi, sans-serif; cursor: pointer; }
+.sf-hold button.on { background: #241b40; color: var(--text); }
+
+/* Predict (design: token chips, ladder chart, range table, pick card) */
+.sf-tokchips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: -4px; }
+.sf-tokchips button { display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 16px 0 6px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--text); font: 600 14px Satoshi, sans-serif; cursor: pointer; }
+.sf-tokchips button.on { border-color: var(--brand); background: #1a1238; }
+.sf-tokchips .c { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; color: #0b0712; font-size: 13px; font-weight: 700; }
+.sf-clock { display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-radius: 14px; background: #16102b; border: 1px solid #2e2350; color: var(--text); }
+.sf-rng { display: grid; grid-template-columns: 1.4fr 2fr 0.8fr 0.7fr; gap: 16px; align-items: center; padding: 14px 22px; border: 0; border-top: 1px solid #1a1430; border-left: 3px solid transparent; background: transparent; color: var(--text); font: 400 14px Satoshi, sans-serif; text-align: left; width: 100%; cursor: pointer; }
+.sf-rng:disabled { cursor: default; }
+.sf-rng.head { font-size: 12px; color: var(--muted); padding: 14px 22px; border-top: 0; cursor: default; }
+.sf-rng.on { border-left-color: var(--brand); background: #150f2b; }
+.sf-rng .r { text-align: right; white-space: nowrap; }
+.sf-rng .bar { height: 8px; border-radius: 4px; background: #1a1430; overflow: hidden; display: block; }
+.sf-rng .bar > span { display: block; height: 100%; }
+.sf-rng:not(.head):hover { background: #120c24; }
+.sf-lastr { display: grid; grid-template-columns: auto 1fr auto; gap: 14px; align-items: center; padding: 12px 22px; border-top: 1px solid #1a1430; font-size: 13px; }
+.sf-lastr > span:nth-child(2) { text-align: center; }

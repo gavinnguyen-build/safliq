@@ -61,7 +61,7 @@ function Logo() {
 
 const NAV: { id: string; label: string; icon: ReactNode }[] = [
   { id: "explore", label: "Explore", icon: <><circle cx="11" cy="11" r="7" /><path d="M20 20l-4-4" /></> },
-  { id: "predict", label: "Predict", icon: <><path d="M4 18l5-6 4 3 7-9" /><path d="M15 6h5v5" /></> },
+  { id: "predict", label: "Predict", icon: <><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="5" /><circle cx="12" cy="12" r="1.5" fill="currentColor" /></> },
   { id: "positions", label: "Positions", icon: <><path d="M12 3l8 3v6c0 5-3.5 8.3-8 9.5C7.5 20.3 4 17 4 12V6z" /><path d="M9 12l2 2 4-4" /></> },
   { id: "vault", label: "Vault", icon: <><rect x="3" y="4" width="18" height="16" rx="3" /><circle cx="12" cy="12" r="3.5" /></> },
   { id: "calibration", label: "Calibration", icon: <><path d="M4 20L20 4" /><path d="M4 4v16h16" /></> },
@@ -69,7 +69,9 @@ const NAV: { id: string; label: string; icon: ReactNode }[] = [
 
 /** Page title row: title (and anything left of it) with the page's own
  * actions, then Get tUSDC, the cluster and the wallet, as in the design. */
-export function PageHead({ title, left, right, sub, small }: { title: ReactNode; left?: ReactNode; right?: ReactNode; sub?: ReactNode; small?: boolean }) {
+/** Page title row. As in the design, only Explore (faucet + wallet) and
+ * Predict (wallet) carry the wallet controls; other pages pass `right` only. */
+export function PageHead({ title, left, right, sub, small, faucet, walletBtn }: { title: ReactNode; left?: ReactNode; right?: ReactNode; sub?: ReactNode; small?: boolean; faucet?: boolean; walletBtn?: boolean }) {
   const app = useApp();
   const wallet = useWallet();
   return (
@@ -83,14 +85,14 @@ export function PageHead({ title, left, right, sub, small }: { title: ReactNode;
       </div>
       <div className="sf-actions">
         {right}
-        {wallet.publicKey && app.cfg?.deployment && (
+        {faucet && wallet.publicKey && app.cfg?.deployment && (
           <button className="sf-chip btn" onClick={app.faucet} disabled={app.faucetBusy} title={app.usdc === null ? "Free test USDC" : `Balance ${app.usdc.toLocaleString("en-US", { maximumFractionDigits: 2 })} tUSDC · get 1,000 free test USDC`}>
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M12 3c3.5 4.5 6 7.6 6 10.5a6 6 0 01-12 0C6 10.6 8.5 7.5 12 3z" /></svg>
             {app.faucetBusy ? "Sending…" : "Get tUSDC"}
           </button>
         )}
-        <span className="sf-chip"><span className="sf-dot" />Solana {app.cluster}</span>
-        <WalletMultiButton />
+        {walletBtn && <span className="sf-chip"><span className="sf-dot" />Solana {app.cluster}</span>}
+        {walletBtn && <WalletMultiButton />}
       </div>
     </div>
   );
@@ -203,7 +205,7 @@ export function Shell() {
           <nav className="sf-nav">
             {NAV.map((n) => (
               <a key={n.id} className={page === n.id || (page === "plan" && n.id === "explore") ? "on" : ""} href={`#/${n.id}`}>
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke={page === n.id ? "#A897FF" : "currentColor"} strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">{n.icon}</svg>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" style={page === n.id ? { color: "#A897FF" } : undefined} strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">{n.icon}</svg>
                 {n.label}
               </a>
             ))}

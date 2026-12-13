@@ -114,6 +114,7 @@ export type Round = {
 export type Bet = { Address: string; Owner: string; Round: string; Range: number; Amount: number; Claimed: boolean; Bot: boolean };
 export type Settlement = { price_usd: number; dead: boolean; source: string; sources_checked?: string[]; evidence?: string; as_of: string; [k: string]: unknown };
 export type RoundMeta = { round: string; mint: string; symbol: string; open_ts: number; p_ref_usd: number; sigma_15m: number; edges_usd: number[]; range_source: string; range_as_of: string; settlement?: Settlement };
+export type PredictToken = { price?: number; close_60m?: number[]; last_ts?: number; change_24h?: number; source?: string; as_of?: string; error?: string };
 export type RoundRow = { round: Round; meta?: RoundMeta; total: number; implied: number[]; bot_stake: number[]; my_bets?: Bet[]; source: string };
 
 export type CoverAcc = {
@@ -133,7 +134,7 @@ export const v3 = {
   plan: (pool: string, amount: number, c_bps: number, hold_days = 7) =>
     call<PlanResp>("/api/plan", { method: "POST", body: JSON.stringify({ pool, amount, c_bps, hold_days }) }),
   submit: (quote_id: string, tx: string) => call<{ signature: string }>("/api/submit", { method: "POST", body: JSON.stringify({ quote_id, tx }) }),
-  rounds: (owner?: string) => call<{ rounds: RoundRow[]; as_of: string; keeper_last_tick?: string; keeper_error?: string }>("/api/rounds?limit=40" + (owner ? `&owner=${owner}` : "")),
+  rounds: (owner?: string) => call<{ rounds: RoundRow[]; tokens?: Record<string, PredictToken>; as_of: string; keeper_last_tick?: string; keeper_error?: string }>("/api/rounds?limit=40" + (owner ? `&owner=${owner}` : "")),
   positions: (owner: string) => call<{ covers: PositionRow[] | null; as_of: string; price_error?: string }>(`/api/positions?owner=${owner}`),
   vault: () => call<VaultResp>("/api/vault"),
   // eslint-disable-next-line @typescript-eslint/no-explicit-any

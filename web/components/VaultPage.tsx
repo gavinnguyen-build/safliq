@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
+import { useWalletModal } from "@solana/wallet-adapter-react-ui";
 import { PublicKey, Transaction } from "@solana/web3.js";
 import { getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { fmtUsd, v3, type Num, type VaultResp } from "@/lib/safliq";
@@ -23,13 +24,15 @@ function Flows({ days }: { days: VaultResp["daily"] }) {
       <line x1="0" x2="760" y1="140" y2="140" stroke="#2A2245" />
       {days.map((d, i) => {
         const x = i * slot + (slot - w) / 2;
-        const hin = ((d.premiums + d.rake) / max) * H;
+        const hp = (d.premiums / max) * H;
+        const hr = (d.rake / max) * H;
         const hout = (d.payouts / max) * H;
         const label = n <= 7 || i % 5 === (n - 1) % 5;
         return (
           <g key={d.day}>
             <title>{`${d.day}: premiums ${fmtUsd(d.premiums)} + rake ${fmtUsd(d.rake)} in, payouts ${fmtUsd(d.payouts)} out`}</title>
-            {hin > 0 && <rect x={x} y={138 - hin} width={w} height={hin} rx={Math.min(6, w / 4)} fill="#836EF9" />}
+            {hp > 0 && <rect x={x} y={138 - hp} width={w} height={hp} rx={Math.min(6, w / 4)} fill="#836EF9" />}
+            {hr > 0 && <rect x={x} y={138 - hp - hr - (hp > 0 ? 4 : 0)} width={w} height={hr} rx={Math.min(6, w / 4)} fill="#C9BEFF" />}
             {hout > 0 && <rect x={x} y={143} width={w} height={hout} rx={Math.min(6, w / 4)} fill="#FF8A9B" />}
             {label && <text x={x + w / 2} y="294" fill="#7E7898" fontSize="12" textAnchor="middle">{new Date(d.day + "T00:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })}</text>}
           </g>
@@ -41,16 +44,14 @@ function Flows({ days }: { days: VaultResp["daily"] }) {
 
 function Donut({ parts, total }: { parts: [string, number][]; total: number }) {
   const C = 2 * Math.PI * 76;
-  let off = 0;
+  const lens = parts.map(([, v]) => (total > 0 ? (v / total) * C : 0));
+  const offs = lens.map((_, i) => lens.slice(0, i).reduce((x, y) => x + y, 0));
   return (
     <svg width="200" height="200" viewBox="0 0 200 200" role="img" aria-label="Locked cover by market">
       <circle cx="100" cy="100" r="76" fill="none" stroke="#1A1430" strokeWidth="24" />
-      {parts.map(([k, v], i) => {
-        const len = total > 0 ? (v / total) * C : 0;
-        const el = <circle key={k} cx="100" cy="100" r="76" fill="none" stroke={COLORS[i % COLORS.length]} strokeWidth="24" strokeDasharray={`${Math.max(0, len - (parts.length > 1 ? 3 : 0)).toFixed(1)} ${C.toFixed(1)}`} strokeDashoffset={(-off).toFixed(1)} transform="rotate(-90 100 100)" />;
-        off += len;
-        return el;
-      })}
+      {parts.map(([k], i) => (
+        <circle key={k} cx="100" cy="100" r="76" fill="none" stroke={COLORS[i % COLORS.length]} strokeWidth="24" strokeDasharray={`${Math.max(0, lens[i] - (parts.length > 1 ? 3 : 0)).toFixed(1)} ${C.toFixed(1)}`} strokeDashoffset={(-offs[i]).toFixed(1)} transform="rotate(-90 100 100)" />
+      ))}
     </svg>
   );
 }
@@ -59,6 +60,7 @@ export function VaultPage() {
   const app = useApp();
   const { connection } = useConnection();
   const wallet = useWallet();
+  const walletModal = useWalletModal();
   const [v, setV] = useState<VaultResp>();
   const [err, setErr] = useState("");
   const [amt, setAmt] = useState(1000);
@@ -91,7 +93,8 @@ export function VaultPage() {
   const myShares = shares ? Number(shares.bal) / 1e6 : 0;
   const myValue = price ? myShares * price : 0;
   const days = v?.daily ? v.daily.slice(-range) : [];
-  const tin = days.reduce((s, d) => s + d.premiums + d.rake, 0);
+  const tprem = days.reduce((s, d) => s + d.premiums, 0);
+  const trake = days.reduce((s, d) => s + d.rake, 0);
   const tout = days.reduce((s, d) => s + d.payouts, 0);
   const parts = Object.entries(v?.exposure ?? {}).sort((a, b) => b[1] - a[1]);
   const exposureTotal = parts.reduce((s, [, x]) => s + x, 0);
@@ -126,7 +129,11 @@ export function VaultPage() {
           <div className="bar"><div style={{ width: `${cap > 0 ? Math.min(100, (locked / cap) * 100) : 0}%` }} /></div>
           <span className="s">{cap > 0 ? ((locked / cap) * 100).toFixed(1) : "0"}% of the 30% NAV cap</span>
         </div>
-        <div title="30% of NAV minus what open covers have locked"><span className="l">Room for new cover</span><span className="v" style={{ color: "#C9BEFF" }}>{v ? money(room) : "—"}</span></div>
+        <div title={v ? `3 days of inflows${v.bootstrap_allowance_per_day > 0 ? " + bootstrap allowance" : ""} ÷ expected payout of open covers (${fmtUsd(v.expected_payout_open)}) (SPEC 6.11)` : ""}>
+          <span className="l">Vault coverage</span>
+          <span className="v" style={{ color: "#C9BEFF" }}>{ratio == null ? "—" : (ratio >= 100 ? ratio.toFixed(0) : ratio.toFixed(1)) + "×"}</span>
+          {ratio != null && ratio >= 100 && <span className="s">few open covers yet</span>}
+        </div>
       </div>
 
       <div className="sf-cols">
@@ -134,10 +141,11 @@ export function VaultPage() {
           <section className="sf-panel" style={{ padding: "24px 24px 20px", gap: 20 }}>
             <div className="sf-row" style={{ alignItems: "center", flexWrap: "wrap" }}>
               <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                <h2 style={{ fontSize: 15 }}>Premiums &amp; payouts</h2>
-                <div style={{ display: "flex", gap: 18, fontSize: 13 }}>
-                  <span style={{ display: "flex", gap: 8, alignItems: "center" }}><span className="sq" style={{ background: "#836EF9" }} />In <b>{fmtUsd(tin)}</b></span>
-                  <span style={{ display: "flex", gap: 8, alignItems: "center" }}><span className="sq" style={{ background: "#FF8A9B" }} />Out <b>{fmtUsd(tout)}</b></span>
+                <h2 style={{ fontSize: 15 }}>Inflows &amp; payouts</h2>
+                <div style={{ display: "flex", gap: 18, fontSize: 13, flexWrap: "wrap" }}>
+                  <span style={{ display: "flex", gap: 8, alignItems: "center" }} title="Cover premiums net of the 10% app fee"><span className="sq" style={{ background: "#836EF9" }} />Premiums <b>{fmtUsd(tprem)}</b></span>
+                  <span style={{ display: "flex", gap: 8, alignItems: "center" }} title="20% rake of settled Predict rounds"><span className="sq" style={{ background: "#C9BEFF" }} />Predict <b>{fmtUsd(trake)}</b></span>
+                  <span style={{ display: "flex", gap: 8, alignItems: "center" }}><span className="sq" style={{ background: "#FF8A9B" }} />Payouts <b>{fmtUsd(tout)}</b></span>
                 </div>
               </div>
               <div className="sf-tabs">
@@ -146,7 +154,6 @@ export function VaultPage() {
               </div>
             </div>
             {days.length ? <Flows days={days} /> : <div className="sf-skel" style={{ height: 220 }} />}
-            <span className="sf-src">In: cover premiums net of the 10% app fee, plus 20% Predict rake. Out: cover payouts. From the devnet program accounts.</span>
           </section>
 
           <section className="sf-panel sf-expo">
@@ -185,23 +192,17 @@ export function VaultPage() {
             </div>
             <div>
               <div className="sf-row"><span>{mode === "deposit" ? "You receive" : "You burn"}</span><b>{price ? `${(amt / price).toLocaleString("en-US", { maximumFractionDigits: 2 })} sfLP` : "—"}</b></div>
-              <button className="sf-btn" onClick={go} disabled={!wallet.publicKey || amt <= 0}>{!wallet.publicKey ? "Connect wallet" : mode === "deposit" ? "Deposit" : "Withdraw"}</button>
-              <span className="sf-src">Withdrawals cannot take NAV below what open covers have locked.</span>
+              <button className="sf-btn" onClick={wallet.publicKey ? go : () => walletModal.setVisible(true)} disabled={!!wallet.publicKey && amt <= 0} title="Withdrawals cannot take NAV below what open covers have locked">{!wallet.publicKey ? "Connect wallet" : mode === "deposit" ? "Deposit" : "Withdraw"}</button>
+
             </div>
           </aside>
 
           <section className="sf-box">
             <h2>Vault health</h2>
             <table className="sf-kt"><tbody>
-              <tr title={provOf(v?.premiums_total_usdc)}><th>Premiums earned</th><td>{v ? money(v.premiums_total_usdc.value) : "—"}</td></tr>
-              <tr title={provOf(v?.rake_total_usdc)}><th>Predict rake earned</th><td className="good">{v ? money(v.rake_total_usdc.value) : "—"}</td></tr>
-              <tr title="Held apart from principal; funds premium subsidies only"><th>Rake balance</th><td>{v ? money(v.rake_balance_usdc.value) : "—"}</td></tr>
-              <tr title={provOf(v?.payouts_total_usdc)}><th>Payouts</th><td className="bad">{v ? money(v.payouts_total_usdc.value) : "—"}</td></tr>
-              <tr><th>Subsidies paid</th><td>{v ? money(v.subsidies_total_usdc.value) : "—"}</td></tr>
-              <tr title={v ? `3 days of inflows${v.bootstrap_allowance_per_day > 0 ? " + bootstrap allowance" : ""} ÷ expected payout of open covers (${fmtUsd(v.expected_payout_open)})` : ""}>
-                <th>Coverage ratio</th><td className={ratio == null ? "" : ratio >= 1 ? "good" : "bad"}>{ratio == null ? "—" : ratio.toFixed(2) + "×"}</td>
-              </tr>
-              <tr><th>Covers sold</th><td>{v?.covers ?? "—"}</td></tr>
+              <tr title="30% of NAV minus what open covers have locked"><th>Free for new cover</th><td>{v ? money(room) : "—"}</td></tr>
+              <tr title="Predict rake held apart from principal; funds premium subsidies only"><th>Rake balance</th><td>{v ? money(v.rake_balance_usdc.value) : "—"}</td></tr>
+              <tr title={provOf(v?.subsidies_total_usdc)}><th>Subsidies paid</th><td>{v ? money(v.subsidies_total_usdc.value) : "—"}</td></tr>
             </tbody></table>
           </section>
         </div>

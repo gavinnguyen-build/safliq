@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
+import { useWalletModal } from "@solana/wallet-adapter-react-ui";
 import { PublicKey } from "@solana/web3.js";
 import { COVER_STATUS, fmtPx, fmtUsd, prov, usdc, v3, type PositionRow } from "@/lib/safliq";
 import { buildClose, buildSwapBack, tokenBalance } from "@/lib/tx";
@@ -46,15 +47,14 @@ function PriceChart({ r }: { r: PositionRow }) {
       <path d={path + ` L${X(pts.length - 1)} 200 L0 200 Z`} fill="url(#pg)" />
       <path d={path} fill="none" stroke="#B6A8FF" strokeWidth="2.2" strokeLinejoin="round" />
       <line x1="0" x2="640" y1={Y(entry)} y2={Y(entry)} stroke="#7E7898" strokeDasharray="3 5" />
-      <rect x="0" y={Y(entry) - 22} width="150" height="18" rx="4" fill="#0B0712" opacity=".85" />
-      <text x="6" y={Y(entry) - 9} fill="#A9A4C2" fontSize="11">Entry ${fmtPx(entry)} · cover below</text>
+      <text x="6" y={Y(entry) - 8} fill="#A9A4C2" fontSize="12">Entry<title>{`Entry $${fmtPx(entry)} · cover pays ${(r.cover.CBps / 100).toFixed(0)}% of any loss below entry`}</title></text>
       <circle cx={X(pts.length - 1)} cy={Y(last)} r="9" fill="#836EF9" opacity=".25" />
       <circle cx={X(pts.length - 1)} cy={Y(last)} r="4.5" fill="#DDD7FE" />
     </svg>
   );
 }
 
-function Ring({ start, end, now }: { start: number; end: number; now: number }) {
+function Ring({ start, end, now, tenor }: { start: number; end: number; now: number; tenor: string }) {
   const C = 2 * Math.PI * 84;
   const frac = Math.min(1, Math.max(0, (end - now) / Math.max(1, end - start)));
   const d = new Date(end * 1000);
@@ -65,9 +65,9 @@ function Ring({ start, end, now }: { start: number; end: number; now: number }) 
         <circle cx="100" cy="100" r="84" fill="none" stroke="#836EF9" strokeWidth="10" strokeLinecap="round" strokeDasharray={`${(C * frac).toFixed(1)} ${C.toFixed(1)}`} transform="rotate(-90 100 100)" />
       </svg>
       <div>
-        <span className="l">{now >= end ? "Settling" : "Settles in"}</span>
+        <span className="l">{now >= end ? "Settling" : "Cover ends in"}</span>
         <span className="v">{left(end - now)}</span>
-        <span className="s">{d.toISOString().slice(11, 16)} UTC</span>
+        <span className="s" title={`Expiry ${d.toISOString().slice(0, 16).replace("T", " ")} UTC`}>of {tenor}</span>
       </div>
     </div>
   );
@@ -75,6 +75,7 @@ function Ring({ start, end, now }: { start: number; end: number; now: number }) 
 
 export function Positions() {
   const wallet = useWallet();
+  const walletModal = useWalletModal();
   const app = useApp();
   const { connection } = useConnection();
   const [rows, setRows] = useState<PositionRow[]>([]);
@@ -146,7 +147,7 @@ export function Positions() {
     <>
       <PageHead title="Positions" />
       {rows.some(isReplay) && <ReplayAlert />}
-      {!owner && <Alert tone="info" title="Connect a wallet">Your covered positions show here.</Alert>}
+      {!owner && <Alert tone="info" title="Connect a wallet" action={<button className="sf-chip btn" onClick={() => walletModal.setVisible(true)}>Connect wallet</button>}>Your covered positions show here.</Alert>}
       {err && <Alert tone="bad" title="Could not load positions">{err}</Alert>}
       {priceErr && <Alert tone="warn" title="Live price unavailable">{priceErr}</Alert>}
       {owner && rows.length === 0 && !err && <div className="sf-empty">No covers yet. Add LP with cover from Explore.</div>}
@@ -166,7 +167,7 @@ export function Positions() {
                   <span className="coin">{(a ?? "?").trim().slice(0, 1)}</span>
                   <div>
                     <span className="n">{pairName(r)}{isReplay(r) && <span className="sf-tag">REPLAY</span>}</span>
-                    <span className="s">{fmtUsd(usdc(c.V0), 0)} · pays {(c.CBps / 100).toFixed(0)}% of loss · {tenorLabel(c.TenorSecs)}</span>
+                    <span className="s">{fmtUsd(usdc(c.V0), 0)} · insurance {(c.CBps / 100).toFixed(0)}% · {tenorLabel(c.TenorSecs)} cover</span>
                   </div>
                 </div>
                 <span className="sf-status ok"><span className="sf-dot" />Covered</span>
@@ -180,13 +181,18 @@ export function Positions() {
               </div>
             </div>
             <div className="side">
-              <Ring start={c.CreatedAt} end={c.ExpiryTS} now={now} />
-              {open[c.Position] ? (
-                <button className="sf-btn2" disabled={!!busy} onClick={() => withdraw(r)}>{busy === c.Position ? "Withdrawing…" : "Withdraw"}</button>
-              ) : (
-                <span className="sf-src">Position {open[c.Position] === false ? "closed: this cover will be void" : "…"}</span>
-              )}
-              <span className="sf-src" style={{ textAlign: "center" }}>Withdrawing before expiry voids the cover. Exit swap fee 0.15%.</span>
+              <Ring start={c.CreatedAt} end={c.ExpiryTS} now={now} tenor={tenorLabel(c.TenorSecs)} />
+              <div style={{ display: "flex", flexDirection: "column", gap: 20, width: "100%" }}>
+                <button className="sf-btn" style={{ height: 48, borderRadius: 14, fontSize: 15 }} disabled={now < c.ExpiryTS || !open[c.Position] || !!busy} onClick={() => withdraw(r, true)}
+                  title={now < c.ExpiryTS ? "Opens at expiry: renewal is a new cover at a fresh quote and a new V0 (SPEC 8). Renewing earlier would void this cover." : "Close this position, swap back, then add again with a fresh quote"}>
+                  Renew cover
+                </button>
+                {open[c.Position] ? (
+                  <button className="sf-btn2" disabled={!!busy} onClick={() => withdraw(r)} title="Withdrawing before expiry voids the cover. Exit swap fee 0.15%.">{busy === c.Position ? "Withdrawing…" : "Withdraw"}</button>
+                ) : (
+                  <span className="sf-src" style={{ textAlign: "center" }}>Position {open[c.Position] === false ? "closed: this cover will be void" : "…"}</span>
+                )}
+              </div>
             </div>
           </section>
         );
@@ -215,7 +221,7 @@ export function Positions() {
                           {busy === c.Position ? "…" : "Renew"}
                         </button>
                       )}
-                      <span className={"sf-status " + pill}>{c.Status === 3 ? "Void · withdrawn" : s?.dead ? "Paid · dead token" : st}</span>
+                      <span className={"sf-status " + pill}>{c.Status === 3 ? "Void · withdrawn" : s?.dead ? "Paid · rug" : st}</span>
                     </td>
                   </tr>
                 );

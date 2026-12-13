@@ -8,10 +8,10 @@ import { Alert, PageHead } from "./Shell";
 
 const TIERS = ["Core", "Established", "Emerging", "New"];
 const AGE: Record<string, string> = { "<1d": "Under 1 day", "1-3d": "1–3 days", "3-14d": "3–14 days", ">14d": "Over 14 days" };
-const SCALE = 1.5;
+const SCALE = 2;
 
 function Scatter({ d }: { d: { windows: number; predicted_mean_loss: number; realized_mean_loss: number }[] }) {
-  const W = 760, H = 320, L = 56, B = 36, T = 12, R = 12;
+  const W = 1040, H = 300, L = 44, B = 26, T = 10, R = 12;
   const hi = Math.max(...d.map((x) => Math.max(x.predicted_mean_loss, x.realized_mean_loss)), 1e-6) * 1.08;
   const X = (v: number) => L + (v / hi) * (W - L - R);
   const Y = (v: number) => H - B - (v / hi) * (H - B - T);
@@ -27,27 +27,24 @@ function Scatter({ d }: { d: { windows: number; predicted_mean_loss: number; rea
           <text x={X(t)} y={H - B + 18} fill="#7E7898" fontSize="11" textAnchor="middle">{pct(t)}</text>
         </g>
       ))}
-      <line x1={X(0)} y1={Y(0)} x2={X(hi)} y2={Y(hi)} stroke="#3A2E63" strokeDasharray="5 5" />
-      <text x={X(hi) - 4} y={Y(hi) + 16} fill="#7E7898" fontSize="11" textAnchor="end">perfect calibration</text>
+      <line x1={X(0)} y1={Y(0)} x2={X(hi)} y2={Y(hi)} stroke="#4A4466" strokeDasharray="4 5" />
+      <path d={[...d].sort((a, b) => a.predicted_mean_loss - b.predicted_mean_loss).map((x, i) => (i ? "L" : "M") + X(x.predicted_mean_loss).toFixed(1) + " " + Y(x.realized_mean_loss).toFixed(1)).join(" ")} fill="none" stroke="#836EF9" strokeWidth="1.6" strokeOpacity=".7" />
       {d.map((x, i) => (
-        <circle key={i} cx={X(x.predicted_mean_loss)} cy={Y(x.realized_mean_loss)} r={5 + 9 * Math.sqrt(x.windows / maxW)} fill={x.realized_mean_loss > x.predicted_mean_loss ? "#FF8A9B" : "#836EF9"} fillOpacity=".75" stroke="#0B0712">
+        <circle key={i} cx={X(x.predicted_mean_loss)} cy={Y(x.realized_mean_loss)} r={5 + 9 * Math.sqrt(x.windows / maxW)} fill="#836EF9" fillOpacity=".25" stroke="#B6A8FF" strokeWidth="1.5">
           <title>{`Decile ${i + 1}: ${x.windows} windows · predicted ${pct(x.predicted_mean_loss)} · realized ${pct(x.realized_mean_loss)} of V0`}</title>
         </circle>
       ))}
-      <text x={(L + W) / 2} y={H - 2} fill="#A9A4C2" fontSize="12" textAnchor="middle">Predicted mean payout (share of V0)</text>
     </svg>
   );
 }
 
-function Bar({ label, lr, n, limit }: { label: string; lr: number; n: number; limit: number }) {
-  const bad = lr > limit;
-  const col = bad ? "#FFB07A" : "#836EF9";
+function Bar({ label, lr, title }: { label: string; lr: number; title?: string }) {
+  const col = lr <= 0.9 ? "#836EF9" : lr <= 1 ? "#FFB07A" : "#FF8A9B";
   return (
-    <div className="sf-lrbar" title={`${n.toLocaleString("en-US")} test windows · limit ${limit}`}>
-      <div className="h"><span>{label} <span className="sf-src">{n.toLocaleString("en-US")} windows</span></span><span style={{ color: col }}>{lr.toFixed(2)}</span></div>
+    <div className="sf-lrbar" title={title}>
+      <div className="h"><span>{label}</span><span style={{ color: col }}>{lr.toFixed(2)}</span></div>
       <div className="track">
         <div className="ok" style={{ width: `${(0.9 / SCALE) * 100}%` }} />
-        <div className="lim" style={{ left: `${(1 / SCALE) * 100}%` }} />
         <div className="fill" style={{ width: `${Math.min(100, (lr / SCALE) * 100)}%`, background: col }} />
       </div>
     </div>
@@ -58,30 +55,23 @@ export function Calibration() {
   const [c, setC] = useState<any>();
   const [err, setErr] = useState("");
   const [tier, setTier] = useState("Core");
-  const [tenor, setTenor] = useState("");
+  const [cover, setCover] = useState<number | null>(null);
   useEffect(() => {
-    v3.calibration().then((x) => {
-      setC(x);
-      const t = x?.tenor_by_tier?.Core?.tenor;
-      if (t && t !== "no cover") setTenor(t);
-    }, (e) => setErr((e as Error).message));
+    v3.calibration().then(setC, (e) => setErr((e as Error).message));
+    v3.vault().then((v) => setCover(v.coverage_ratio), () => setCover(null));
   }, []);
   const res: any[] = useMemo(() => c?.results ?? [], [c]);
-  const tenors = res.filter((r) => r.tier === tier).map((r) => r.tenor as string);
-  const r = res.find((x) => x.tier === tier && x.tenor === tenor) ?? res.find((x) => x.tier === tier);
-
-  const pickTier = (t: string) => {
-    setTier(t);
+  // A tier's row: its tenor in force, or (no cover) its longest tested tenor.
+  const cell = (t: string) => {
+    const rows = res.filter((x) => x.tier === t);
     const inForce = c?.tenor_by_tier?.[t]?.tenor;
-    const list = res.filter((x) => x.tier === t).map((x) => x.tenor);
-    setTenor(list.includes(inForce) ? inForce : list[list.length - 1] ?? "");
+    return rows.find((x) => x.tenor === inForce) ?? rows[rows.length - 1];
   };
+  const r = cell(tier);
+  const v1 = c?.v1?.loss_ratio_x20_30_40?.[1];
 
   const selector = c && (
-    <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-      <div className="sf-tabs">{TIERS.map((t) => <button key={t} className={tier === t ? "on" : ""} onClick={() => pickTier(t)}>{t}</button>)}</div>
-      <div className="sf-tabs">{tenors.map((t) => <button key={t} className={r?.tenor === t ? "on" : ""} onClick={() => setTenor(t)}>{t} term</button>)}</div>
-    </div>
+    <div className="sf-tabs">{TIERS.map((t) => <button key={t} className={tier === t ? "on" : ""} onClick={() => setTier(t)}>{t}</button>)}</div>
   );
 
   return (
@@ -94,34 +84,39 @@ export function Calibration() {
       {c && r && (
         <>
           <div className="sf-tiles4">
-            <div><span className="l">Pools in test</span><span className="v">{(r.test_pools ?? r.pools ?? 0).toLocaleString("en-US")}</span></div>
-            <div><span className="l">Test windows sold</span><span className="v">{r.sold.windows.toLocaleString("en-US")}</span></div>
-            <div><span className="l">Windows that paid</span><span className="v" style={{ color: "#FFB07A" }}>{((r.sold.windows_paid / Math.max(1, r.sold.windows)) * 100).toFixed(0)}%</span></div>
-            <div title="Payouts ÷ premiums, before subsidy, c = 30%">
-              <span className="l">Loss ratio · {r.pass ? "pass" : "fail"}</span>
+            <div title={`${tier} ${r.tenor}, test windows Dec 6–13`}><span className="l">Pools in sample</span><span className="v">{(r.test_pools ?? r.pools ?? 0).toLocaleString("en-US")}</span></div>
+            <div title={`${r.sold.windows_paid.toLocaleString("en-US")} of ${r.sold.windows.toLocaleString("en-US")} windows paid something (proportional cover pays any loss)`}><span className="l">Windows that paid</span><span className="v" style={{ color: "#FFB07A" }}>{r.sold.windows_paid.toLocaleString("en-US")}</span></div>
+            <div><span className="l">Test windows</span><span className="v">{r.sold.windows.toLocaleString("en-US")}</span></div>
+            <div title={`Payouts ÷ premiums, before subsidy, c = 30% · ${tier} ${r.tenor} · ${r.pass ? "pass" : r.why}`}>
+              <span className="l">Loss ratio</span>
               <span className="v" style={{ color: r.pass ? "#6EE7B0" : "#FF9EAD" }}>{r.sold.loss_ratio.toFixed(2)}</span>
             </div>
           </div>
 
           <section className="sf-panel" style={{ gap: 14 }}>
             <div className="sf-row" style={{ alignItems: "center" }}>
-              <h2 style={{ fontSize: 15 }}>Predicted vs realized payout rate · {tier} {r.tenor}</h2>
-              <span className="sf-src">dot size = windows · pink = realized above predicted</span>
+              <h2 style={{ fontSize: 15 }} title={`${tier} ${r.tenor}: deciles of predicted payout, share of V0`}>Predicted vs realized payout rate</h2>
+              <span className="sf-src">dot size = windows</span>
             </div>
             {r.reliability_deciles ? <Scatter d={r.reliability_deciles} /> : <span className="sf-src">No deciles for this cell.</span>}
           </section>
 
           <section className="sf-panel" style={{ gap: 18 }}>
             <div className="sf-row" style={{ alignItems: "center" }}>
-              <h2 style={{ fontSize: 15 }}>Loss ratio by pool age</h2>
-              <span className="sf-src">pass: overall ≤ 0.9 and every age bucket ≤ 1.0</span>
+              <h2 style={{ fontSize: 15 }}>Loss ratio by tier</h2>
+              <span className="sf-src">pass ≤ 0.9, no age bucket above 1.0</span>
             </div>
             <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-              {Object.entries(r.by_age_bucket ?? {}).map(([k, v]: [string, any]) => <Bar key={k} label={AGE[k] ?? k} lr={v.loss_ratio} n={v.windows} limit={1} />)}
-              <Bar label="All windows" lr={r.sold.loss_ratio} n={r.sold.windows} limit={0.9} />
+              {TIERS.map((t) => {
+                const x = cell(t);
+                if (!x) return null;
+                const live = !!c.tenor_by_tier?.[t]?.tenor_sec;
+                return <Bar key={t} label={`${t} · ${x.tenor}${live ? "" : " (no cover)"}`} lr={x.sold.loss_ratio}
+                  title={`${x.sold.windows.toLocaleString("en-US")} test windows · ${x.pass ? "pass" : x.why} · by age: ${Object.entries(x.by_age_bucket ?? {}).map(([k, v]: [string, any]) => `${AGE[k] ?? k} ${v.loss_ratio.toFixed(2)}`).join(", ")}`} />;
+              })}
+              {v1 && <Bar label="v1 model (put spread, retired)" lr={v1} title={`Loss ratio at X = 30% · ${c.v1?.source}`} />}
             </div>
-            <div className="sf-lrscale"><span style={{ left: 0 }}>0</span><span style={{ left: `${(0.9 / SCALE) * 100}%`, transform: "translateX(-50%)" }}>0.9</span><span style={{ left: `${(1 / SCALE) * 100}%`, transform: "translateX(-50%)" }}>1.0</span><span style={{ right: 0 }}>1.5</span></div>
-            <span className="sf-src">{r.pass ? `Pass. Mean k ${r.mean_k?.toFixed(2)}.` : `Fail: ${r.why}. Mean k ${r.mean_k?.toFixed(2)}.`}</span>
+            <div className="sf-lrscale"><span style={{ left: 0 }}>0</span><span style={{ left: `${(0.9 / SCALE) * 100}%`, transform: "translateX(-50%)" }}>0.9</span><span style={{ left: `${(1 / SCALE) * 100}%`, transform: "translateX(-50%)" }}>1.0</span><span style={{ right: 0 }}>2.0</span></div>
           </section>
         </>
       )}
@@ -129,32 +124,41 @@ export function Calibration() {
       {c && (
         <>
           <section className="sf-box">
-            <h2>Tenor in force by tier</h2>
-            <table className="sf-kt"><tbody>
-              {TIERS.map((t) => {
-                const d = c.tenor_by_tier?.[t] ?? {};
-                return (
-                  <tr key={t}>
-                    <th>{t}</th>
-                    <td className={d.tenor_sec ? "good" : ""}>
-                      {d.tenor_sec ? `${d.tenor} · LR ${d.loss_ratio?.toFixed(2)} on ${d.test_pools} test pools` : "No cover · LP stays open"}
-                      {d.coverage_cap_usd ? ` · capped at $${d.coverage_cap_usd} per market (fewer than 10 test pools)` : ""}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody></table>
+            <h2>Every tier and tenor tested</h2>
+            <div style={{ overflowX: "auto" }}>
+              <table className="sf-hist">
+                <thead><tr><th>Tier</th>{["1h", "6h", "12h", "24h"].map((t) => <th key={t} className="r">{t}</th>)}<th className="r">In force</th></tr></thead>
+                <tbody>
+                  {TIERS.map((t) => {
+                    const d = c.tenor_by_tier?.[t] ?? {};
+                    return (
+                      <tr key={t}>
+                        <td><b>{t}</b></td>
+                        {["1h", "6h", "12h", "24h"].map((tn) => {
+                          const x = res.find((y) => y.tier === t && y.tenor === tn);
+                          return <td key={tn} className="r" style={{ color: !x ? "#4A4466" : x.pass ? "#6EE7B0" : "#FF9EAD" }} title={x ? `${x.sold.windows.toLocaleString("en-US")} windows · ${x.pass ? "pass" : x.why}` : "Above the tier's maximum tenor: not tested"}>{x ? x.sold.loss_ratio.toFixed(2) : "—"}</td>;
+                        })}
+                        <td className="r" title={d.coverage_cap_usd ? `Capped at $${d.coverage_cap_usd} per market (fewer than 10 test pools)` : ""}>
+                          <span className={"sf-status " + (d.tenor_sec ? "ok" : "na")}>{d.tenor_sec ? `${d.tenor}${d.coverage_cap_usd ? ` · $${d.coverage_cap_usd} cap` : ""}` : "No cover"}</span>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
             <span className="sf-src" style={{ padding: "0 24px 18px", display: "block" }}>
               One out-of-sample test, run once: fit on outcomes known before {new Date(c.split).toUTCString().slice(5, 16)}, tested on windows from {new Date(c.split).toUTCString().slice(5, 11)} to {new Date(c.test_end).toUTCString().slice(5, 11)} (exclusive), no model change after seeing the result. Each tier gets its longest passing tenor.
             </span>
           </section>
 
           <section className="sf-box">
-            <h2>History</h2>
+            <h2>Why our first pricing failed, and what fixed it</h2>
             <table className="sf-kt"><tbody>
               <tr title={c.v1?.source}><th>v1 · put spread, max loss X</th><td className="bad">Failed: LR {c.v1?.loss_ratio_x20_30_40?.map((x: number) => x.toFixed(2)).join(" / ")} at X = 20/30/40%</td></tr>
               <tr title={c.v2_pool_level?.source}><th>v2 · pool-level dead rule</th><td>Superseded: {Object.entries(c.v2_pool_level?.tenor_by_tier ?? {}).map(([k, v]) => `${k} ${v}`).join("; ")}</td></tr>
               <tr><th>v2 · token-level settlement</th><td className="good">In force (above)</td></tr>
+              <tr title="Live, from the devnet vault (SPEC 6.11)"><th>Live vault coverage ratio</th><td>{cover == null ? "—" : (cover >= 100 ? cover.toFixed(0) : cover.toFixed(2)) + "×"}</td></tr>
             </tbody></table>
             <span className="sf-src" style={{ padding: "0 24px 18px", display: "block" }}>
               Sample: {c.sample?.pools?.toLocaleString("en-US")} pools ({c.sample?.range}; plus {c.sample?.extra_pools} from {c.sample?.extra}; plus {c.sample?.core_pools} Core pools), {c.sample?.ever_eligible} ever eligible, {c.sample?.state_windows?.toLocaleString("en-US")} state windows. Settlement: {c.settlement}.
