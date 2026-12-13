@@ -1,0 +1,67 @@
+{
+ "_note": "Proportional cover payout (SPEC 5.2, CLAUDE.md invariant 2). Shared by the Rust, Go and TypeScript tests. Curve v_j = floor(j/15*1e6), v_15 = 1e6. coverage = 30% of V0 = 300 USDC (6 decimals); entry and prices in arbitrary on-chain units.",
+ "curve": [
+  0,
+  66666,
+  133333,
+  200000,
+  266666,
+  333333,
+  400000,
+  466666,
+  533333,
+  600000,
+  666666,
+  733333,
+  800000,
+  866666,
+  933333,
+  1000000
+ ],
+ "coverage": 300000000,
+ "entry": 1500,
+ "cases": [
+  {
+   "price": 1500,
+   "payout": 0
+  },
+  {
+   "price": 2000,
+   "payout": 0
+  },
+  {
+   "price": 750,
+   "payout": 150000300
+  },
+  {
+   "price": 700,
+   "payout": 160000200
+  },
+  {
+   "price": 1,
+   "payout": 299800200
+  },
+  {
+   "price": 0,
+   "payout": 300000000
+  }
+ ],
+ "c1pct": {
+  "coverage": 10000000,
+  "price": 700,
+  "payout": 5333340
+ },
+ "predict_split": {
+  "_note": "SPEC 6A: L losing, W winning; winner gets stake + floor(0.8*L*stake/W); rake = L - sum(winner shares)",
+  "losing": 1000000000,
+  "winning": [
+   300000000,
+   100000000
+  ],
+  "winner_payouts": [
+   900000000,
+   300000000
+  ],
+  "rake": 200000000
+ }
+}

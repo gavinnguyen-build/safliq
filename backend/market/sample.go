@@ -44,7 +44,12 @@ type Sample struct {
 	NoTokenData int                    `json:"tokens_without_coingecko_data"` // treated as no coin id (24/7)
 	Errors      int                    `json:"pools_with_errors"`
 	Windows     []pricing.CohortWindow `json:"windows"`
-	Sources     []string               `json:"sources"`
+	// StateWindows are the Cover v2 windows (SPEC 6.2): state at start and
+	// outcomes for every tenor of the ladder.
+	StateWindows []pricing.StateWindow `json:"state_windows,omitempty"`
+	ExtraRange   string                `json:"extra_range,omitempty"`
+	ExtraPools   int                   `json:"extra_pools,omitempty"`
+	Sources      []string              `json:"sources"`
 }
 
 // SamplePool is one sampled pool and what it contributed. A pool that was
@@ -58,6 +63,9 @@ type SamplePool struct {
 	Windows   int       `json:"windows"`
 	Dead      int       `json:"dead_windows"`
 	Error     string    `json:"error,omitempty"`
+	Core      bool      `json:"core,omitempty"`
+	Extra     bool      `json:"extra,omitempty"` // from the extra creation range
+	StateWins int       `json:"state_windows,omitempty"`
 }
 
 func (s *Sample) Priced(bucket int) bool {
@@ -78,8 +86,11 @@ type SampleOptions struct {
 	CreatedMaxDays  int
 	MaxPools        int // onchain: deterministic sample size from the range (>= 300 per M2)
 	YoungDays       int // young: creation days 0..YoungDays-1, which megafilter still lists in full
-	Workers         int
-	Log             func(format string, a ...any)
+	// ExtraFrom/ExtraTo add every pool created in [ExtraFrom, ExtraTo) from
+	// the same full address list (SPEC 6.8 v2 validation: Nov 20 - Dec 10).
+	ExtraFrom, ExtraTo time.Time
+	Workers            int
+	Log                func(format string, a ...any)
 }
 
 func DefaultSampleOptions() SampleOptions {
@@ -104,6 +115,7 @@ func (d *Deps) BuildSample(ctx context.Context, termHours float64, o SampleOptio
 	now := d.now()
 	s := &Sample{Mode: o.Mode, TermHours: termHours, BuiltAt: now.UTC()}
 	var pools []coingecko.Pool
+	extraSet := map[string]bool{}
 	switch o.Mode {
 	case "onchain":
 		list, err := d.Chain.ListLbPairs(ctx, o.ListPath)
@@ -136,15 +148,29 @@ func (d *Deps) BuildSample(ctx context.Context, termHours float64, o SampleOptio
 			}
 		}
 		s.CreatedInRange = len(inRange)
+		var extra []string
+		if !o.ExtraFrom.IsZero() {
+			for _, a := range list.Addresses {
+				if e := idx[a]; e.Known && !e.CreatedAt.Before(o.ExtraFrom) && e.CreatedAt.Before(o.ExtraTo) {
+					extra = append(extra, a)
+				}
+			}
+			sort.Strings(extra)
+			s.ExtraRange = fmt.Sprintf("every pool created %s to %s (full address list)", o.ExtraFrom.Format(time.DateOnly), o.ExtraTo.Format(time.DateOnly))
+			s.ExtraPools = len(extra)
+		}
 		// Deterministic sample: order by a hash of the address, take MaxPools.
 		sort.Slice(inRange, func(i, j int) bool { return hash(inRange[i]) < hash(inRange[j]) })
 		if len(inRange) > o.MaxPools {
 			inRange = inRange[:o.MaxPools]
 		}
-		for _, a := range inRange {
+		for _, a := range append(inRange, extra...) {
 			e := idx[a]
 			pools = append(pools, coingecko.Pool{Address: a, Name: e.Name, PoolCreatedAt: e.CreatedAt,
 				BaseTokenID: "solana_" + e.Base, QuoteTokenID: "solana_" + e.Quote})
+		}
+		for _, a := range extra {
+			extraSet[a] = true
 		}
 		s.RangeNote = fmt.Sprintf("pools created %d-%d days ago, any current state, full history from creation", o.CreatedMinDays, o.CreatedMaxDays)
 		s.PricedBuckets = []int{0, 1, 2, 3}
@@ -213,7 +239,9 @@ func (d *Deps) BuildSample(ctx context.Context, termHours float64, o SampleOptio
 		return nil, fmt.Errorf("sample token data: %w", err)
 	}
 	cats := map[string]string{}
+	core := map[string]bool{}
 	for _, m := range uniqStrings(mints) {
+		core[m] = pricing.IsCore(m, nil, nil)
 		t, ok := td[m]
 		if !ok {
 			s.NoTokenData++
@@ -227,12 +255,14 @@ func (d *Deps) BuildSample(ctx context.Context, termHours float64, o SampleOptio
 			return nil, fmt.Errorf("sample coin %s: %w", *t.CoinID, err)
 		}
 		cats[m] = pricing.MarketHours(co.Categories)
+		core[m] = pricing.IsCore(m, co.Categories, co.Rank)
 	}
 
 	spec := Spec(d.Params, termHours, 0)
 	type result struct {
 		sp       SamplePool
 		ws       []pricing.CohortWindow
+		sw       []pricing.StateWindow
 		excluded string
 		err      error
 	}
@@ -253,7 +283,8 @@ func (d *Deps) BuildSample(ctx context.Context, termHours float64, o SampleOptio
 				if cat := cats[mint]; cat != "" {
 					r.excluded = p.Address + " " + p.Name + " (" + cat + ")"
 				} else {
-					r.sp, r.ws, r.err = d.poolHistory(ctx, p, side, termHours, spec, now)
+					r.sp, r.ws, r.sw, r.err = d.poolHistory(ctx, p, side, termHours, spec, now, core[mint])
+					r.sp.Core, r.sp.Extra = core[mint], extraSet[p.Address]
 				}
 				res[i] = r
 				mu.Lock()
@@ -284,6 +315,7 @@ func (d *Deps) BuildSample(ctx context.Context, termHours float64, o SampleOptio
 		}
 		s.Pools = append(s.Pools, r.sp)
 		s.Windows = append(s.Windows, r.ws...)
+		s.StateWindows = append(s.StateWindows, r.sw...)
 	}
 	o.Log("sample: %d pools kept, %d windows, %d left out for market hours", len(s.Pools), len(s.Windows), len(s.Excluded))
 	return s, nil
@@ -292,12 +324,12 @@ func (d *Deps) BuildSample(ctx context.Context, termHours float64, o SampleOptio
 // poolHistory finds the hours the pool was eligible from its hourly candles
 // (trailing 24h volume and age at that hour, data before it only), then
 // fetches minute candles only around those hours and builds the windows.
-func (d *Deps) poolHistory(ctx context.Context, p coingecko.Pool, side string, termHours float64, spec pricing.WindowSpec, now time.Time) (SamplePool, []pricing.CohortWindow, error) {
+func (d *Deps) poolHistory(ctx context.Context, p coingecko.Pool, side string, termHours float64, spec pricing.WindowSpec, now time.Time, core bool) (SamplePool, []pricing.CohortWindow, []pricing.StateWindow, error) {
 	sp := SamplePool{Address: p.Address, Name: p.Name, CreatedAt: p.PoolCreatedAt}
 	created := p.PoolCreatedAt.Unix()
 	hc, err := d.hourHistory(ctx, p.Address, side, created)
 	if err != nil {
-		return sp, nil, fmt.Errorf("hour candles %s: %w", p.Address, err)
+		return sp, nil, nil, fmt.Errorf("hour candles %s: %w", p.Address, err)
 	}
 	// Trailing 24h volume at each hour start, from bars strictly before it.
 	vol := map[int64]float64{}
@@ -318,7 +350,7 @@ func (d *Deps) poolHistory(ctx context.Context, p coingecko.Pool, side string, t
 		}
 	}
 	if first < 0 {
-		return sp, nil, nil // never eligible: no window, still in the sample
+		return sp, nil, nil, nil // never eligible: no window, still in the sample
 	}
 	sp.EverElig = true
 	from := first - 86_400 - 3600
@@ -331,7 +363,7 @@ func (d *Deps) poolHistory(ctx context.Context, p coingecko.Pool, side string, t
 	}
 	cs, _, err := d.CG.MinuteCandles(ctx, p.Address, side, from, to)
 	if err != nil {
-		return sp, nil, fmt.Errorf("minute candles %s: %w", p.Address, err)
+		return sp, nil, nil, fmt.Errorf("minute candles %s: %w", p.Address, err)
 	}
 	s := pricing.NewSeries(toPricing(cs), from, to)
 	spec.CreatedAt = created
@@ -344,7 +376,9 @@ func (d *Deps) poolHistory(ctx context.Context, p coingecko.Pool, side string, t
 		out = append(out, pricing.CohortWindow{Window: w, Pool: p.Address})
 	}
 	sp.Windows = len(ws)
-	return sp, out, nil
+	sw := pricing.StateWindows(s, spec, p.Address, core)
+	sp.StateWins = len(sw)
+	return sp, out, sw, nil
 }
 
 // hourHistory pages hourly candles back to the pool's creation.

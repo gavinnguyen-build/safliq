@@ -45,6 +45,19 @@ type Params struct {
 	DecayMin float64 // spec: clamp(..., 0.25, 1)
 	DecayMax float64
 
+	// Cover v2 (SPEC 5.2, 6.2-6.4, 6.11). Set by the spec (Dec 13), not fitted.
+	MinC, MaxC        float64 // spec: coverage share c from 1% to 30%
+	CellMinWindows    int     // spec 6.2: a cell with fewer windows merges into its parent
+	KLo, KHi          float64 // spec 6.2: experience factor clamp 0.8-3.0
+	KLookbackSec      int64   // spec 6.2: windows that ended in the 7 days before the quote
+	SubsidyShare      float64 // spec 6.4: subsidy up to 50% of c·V0·EL, from rake only
+	AppFeeShare       float64 // spec 6.4: 10% of each premium to the treasury
+	SwapFee           float64 // spec 6.6: 0.15% Safliq fee on LP swaps (entry and exit)
+	PauseDrop1h       float64 // spec 6.3: cover paused after a 1h price fall over 10%
+	PauseNetSellFrac  float64 // spec 6.3: ... or 1h net selling over 5% of TVL (live only)
+	RakeShare         float64 // spec 6A: 20% of losing stakes to the vault
+	BootstrapNAVShare float64 // spec 6.11: 1% of NAV per day counts as capacity income for 7 days
+
 	// Eligibility (SPEC 6.1).
 	MinTVLUSD       float64 // spec: TVL >= $50k
 	MinVolume24hUSD float64 // spec: 24h volume >= $100k
@@ -77,6 +90,19 @@ func Defaults() Params {
 		MinPremiumUSD: 0.10,
 
 		DefaultHoldDays: 7,
+
+		MinC: 0.01, MaxC: 0.30,
+		CellMinWindows:    300,
+		KLo:               0.8,
+		KHi:               3.0,
+		KLookbackSec:      7 * 86_400,
+		SubsidyShare:      0.5,
+		AppFeeShare:       0.10,
+		SwapFee:           0.0015,
+		PauseDrop1h:       0.10,
+		PauseNetSellFrac:  0.05,
+		RakeShare:         0.20,
+		BootstrapNAVShare: 0.01,
 
 		DecayMin: 0.25,
 		DecayMax: 1,

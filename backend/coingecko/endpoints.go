@@ -338,6 +338,7 @@ func (c *Client) fetchMinutes(ctx context.Context, pool, token string, from, to 
 type Coin struct {
 	ID         string     `json:"id"`
 	Categories []string   `json:"categories"`
+	Rank       *int       `json:"market_cap_rank"` // top level of /coins/{id}, present without market_data (checked 2026-12-13: solana 7, bonk 159)
 	Prov       Provenance `json:"-"`
 }
 
