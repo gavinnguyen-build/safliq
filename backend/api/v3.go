@@ -651,6 +651,18 @@ func (s *Server) positions(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
+		if c.Status == onchain.StatusActive {
+			// Price path since the cover was bought, for the Positions chart.
+			if dm.Replay {
+				if rp := s.V3.Replay; rp != nil {
+					if ser, err := rp.Series(time.Now().Unix()); err == nil {
+						row["series"] = seriesSince(ser, c.CreatedAt, "REPLAY "+rp.Prov.Source, time.Now().UTC())
+					}
+				}
+			} else if v, err := s.Deps.Load(r.Context(), dm.MainnetPool); err == nil && len(v.Series.Close) > 0 {
+				row["series"] = seriesSince(v.Series, c.CreatedAt, v.SeriesProv.Source, v.SeriesProv.AsOf)
+			}
+		}
 		if c.Status == onchain.StatusActive && spot > 0 {
 			price := uint64(math.Round(spot * onchain.PriceScale))
 			if pay, err := pricing.ProportionalPayout(c.Coverage, c.EntryPrice, price, pricing.Curve(c.Curve)); err == nil {
@@ -665,6 +677,39 @@ func (s *Server) positions(w http.ResponseWriter, r *http.Request) {
 		resp["price_error"] = perr.Error()
 	}
 	writeJSON(w, resp)
+}
+
+// seriesSince returns the minute closes from `since` (at least the last
+// hour) to the end of s, at most 120 points, carried forward over minutes
+// without a trade. Closes are CoinGecko minute candles (or the replay).
+func seriesSince(s pricing.Series, since int64, source string, asOf time.Time) map[string]any {
+	from := since
+	if end := s.End(); end-from < 3600 {
+		from = end - 3600
+	}
+	var pts []float64
+	var last float64
+	for i, c := range s.Close {
+		ts := s.Start + int64(i)*60
+		if c > 0 {
+			last = c
+		}
+		if ts >= from && last > 0 {
+			pts = append(pts, last)
+		}
+	}
+	step := 1
+	for len(pts)/step > 120 {
+		step++
+	}
+	var out []float64
+	for i := 0; i < len(pts); i += step {
+		out = append(out, pts[i])
+	}
+	if len(pts) > 0 && (len(pts)-1)%step != 0 {
+		out = append(out, pts[len(pts)-1])
+	}
+	return map[string]any{"from": from, "to": s.End(), "close": out, "source": source, "as_of": asOf}
 }
 
 // vault: SPEC 6.11 vault health and coverage ratio.
@@ -721,7 +766,65 @@ func (s *Server) vault(w http.ResponseWriter, r *http.Request) {
 	}
 	src := "devnet program account " + vs.Vault.String()
 	now := time.Now().UTC()
+
+	// Daily flows for the last 30 days, from the program's own accounts:
+	// in = premium into the vault (premium minus the 10% app fee, as
+	// buy_cover moves it) on the purchase day plus the rake of settled
+	// rounds on their close day; out = cover payouts on the expiry day.
+	type day struct {
+		Day      string  `json:"day"`
+		Premiums float64 `json:"premiums"`
+		Rake     float64 `json:"rake"`
+		Payouts  float64 `json:"payouts"`
+	}
+	days30 := make([]day, 30)
+	idx := map[string]int{}
+	for i := range days30 {
+		d := now.AddDate(0, 0, i-29).Format("2006-01-02")
+		days30[i].Day = d
+		idx[d] = i
+	}
+	at := func(ts int64) (int, bool) {
+		i, ok := idx[time.Unix(ts, 0).UTC().Format("2006-01-02")]
+		return i, ok
+	}
+	exposure := map[string]float64{}
+	for _, c := range cs {
+		if i, ok := at(c.CreatedAt); ok {
+			days30[i].Premiums += float64(c.Premium-c.Premium*1000/10_000) / 1e6
+		}
+		if c.Payout > 0 {
+			if i, ok := at(c.ExpiryTS); ok {
+				days30[i].Payouts += float64(c.Payout) / 1e6
+			}
+		}
+		if c.Status == onchain.StatusActive {
+			name := c.Market.String()
+			if dm, ok := s.V3.devnetByMarket(name); ok {
+				name = dm.Mirrors
+			}
+			exposure[name] += float64(c.Coverage) / 1e6
+		}
+	}
+	if rs, err := s.V3.Keeper.Rounds(r.Context()); err == nil {
+		for _, rd := range rs {
+			if rd.Status == onchain.RoundSettled && rd.Rake > 0 {
+				if i, ok := at(rd.CloseTS); ok {
+					days30[i].Rake += float64(rd.Rake) / 1e6
+				}
+			}
+		}
+	}
+	var sharePrice any
+	a := onchain.Derive(solana.MustPublicKeyFromBase58(s.V3.Dep.ProgramID))
+	if sup, err := s.V3.RPC.GetTokenSupply(r.Context(), a.ShareMint, rpc.CommitmentConfirmed); err == nil && sup.Value != nil {
+		if n, err := strconv.ParseFloat(sup.Value.Amount, 64); err == nil && n > 0 {
+			sharePrice = nav / (n / 1e6)
+		}
+	}
+
 	writeJSON(w, map[string]any{
+		"daily": days30, "exposure": exposure, "share_price": sharePrice, "share_mint": a.ShareMint.String(),
 		"nav_usdc": Num{nav, src, now}, "balance_usdc": Num{float64(bal) / 1e6, src, now}, "locked_usdc": Num{float64(vs.Locked) / 1e6, src, now},
 		"rake_balance_usdc": Num{float64(vs.RakeBalance) / 1e6, src, now}, "premiums_total_usdc": Num{float64(vs.PremiumsTotal) / 1e6, src, now},
 		"rake_total_usdc": Num{float64(vs.RakeTotal) / 1e6, src, now}, "fees_total_usdc": Num{float64(vs.FeesTotal) / 1e6, src, now},

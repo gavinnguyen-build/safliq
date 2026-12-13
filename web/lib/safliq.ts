@@ -120,11 +120,12 @@ export type CoverAcc = {
   Address: string; ID: number; Owner: string; Market: string; Position: string; EntryPrice: number; CBps: number; V0: number; Coverage: number;
   Curve: number[]; Premium: number; Subsidy: number; TenorSecs: number; ExpiryTS: number; CreatedAt: number; Status: number; Payout: number;
 };
-export type PositionRow = { cover: CoverAcc; market: { mirrors: string; mainnet_pool: string; test_mint: string; lb_pair: string }; settlement?: Settlement; current_payout_usdc?: Num; current_price_usd?: Num };
+export type PositionRow = { cover: CoverAcc; market: { mirrors: string; mainnet_pool: string; test_mint: string; lb_pair: string }; settlement?: Settlement; current_payout_usdc?: Num; current_price_usd?: Num; series?: { from: number; to: number; close: number[]; source: string; as_of: string } };
 
 export type VaultResp = Record<string, Num> & {
   covers: number; coverage_ratio: number | null; capacity_per_day: number; bootstrap_allowance_per_day: number; expected_payout_open: number;
   days_since_launch: number; average_window_days: number; staged_at: string; lock_cap_share: number; per_market_cap_bps: number;
+  daily: { day: string; premiums: number; rake: number; payouts: number }[]; exposure: Record<string, number>; share_price: number | null;
 };
 
 export const v3 = {

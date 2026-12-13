@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchPools, prov, type Card, type PoolsPage, type Tab } from "@/lib/safliq";
+import { Alert, PageHead, useApp } from "./Shell";
 
 const TABS: { id: Tab; label: string; count: string }[] = [
   { id: "all", label: "All", count: "" },
@@ -15,12 +16,16 @@ const TABS: { id: Tab; label: string; count: string }[] = [
 // Rug flags as the API names them, shown as warnings (they carry no
 // surcharge: SPEC 6.3, unobservable historically).
 const FLAG_LABEL: Record<string, string> = {
-  mint_authority_set: "Mint authority set",
+  mint_authority_set: "Mint open",
+  "mint authority set": "Mint open",
   top10_over_50: "Top 10 hold > 50%",
+  "top 10 holders over 50% (or unknown)": "Top 10 hold > 50%",
   top10_over_70: "Top 10 hold > 70%",
-  net_selling_1h: "Net selling 1h",
-  no_cohort_windows: "No cohort history",
+  net_selling_1h: "Net selling",
+  "1h net selling": "Net selling",
+  no_cohort_windows: "No history",
 };
+const shortFlag = (f: string) => FLAG_LABEL[f] ?? (f.length > 22 ? f.slice(0, 21) + "…" : f);
 
 function Fire({ size = 14 }: { size?: number }) {
   return (
@@ -61,7 +66,7 @@ function Spark({ c, kind }: { c: Card; kind: string }) {
   const Y = (x: number) => 66 - ((x - lo) / (hi - lo || 1)) * 58;
   const path = pts.map((x, i) => (i ? "L" : "M") + ((i / (pts.length - 1)) * 300).toFixed(1) + " " + Y(x).toFixed(1)).join(" ");
   const chg = pts[pts.length - 1] / pts[0] - 1;
-  const line = kind === "blocked" || kind === "na" ? "#5A5470" : kind === "bad" ? "#FF8A9B" : "#A897FF";
+  const line = kind === "blocked" || kind === "na" ? "#5A5470" : kind === "bad" || kind === "paused" ? "#FF8A9B" : "#A897FF";
   const gid = "g" + c.address.slice(0, 8);
   return (
     <div className="sf-spark" title={prov(c.sparkline_source)}>
@@ -82,14 +87,23 @@ function Spark({ c, kind }: { c: Card; kind: string }) {
   );
 }
 
+function earnTitle(c: Card): string {
+  const parts = [`After cover at c = 30%${c.cover_tenor ? ` (${c.cover_tenor} tenor)` : ""}`];
+  const apr = c.net_apr_after_cover?.["30"];
+  if (apr) parts.push(`net APR ${(apr.value * 100).toFixed(0)}%`);
+  if (c.fee_apr) parts.push(`fee APR ${(c.fee_apr.value * 100).toFixed(0)}%`);
+  if (c.fee_rate) parts.push(`pool fee ${(c.fee_rate.value * 100).toFixed(2)}%`);
+  return parts.join(" · ") + (c.earn_per_day_1000_x30 ? " — " + prov(c.earn_per_day_1000_x30) : "");
+}
+
 function PoolCard({ c }: { c: Card }) {
   const [a, b] = pairParts(c.name);
-  const kind = c.status === "Protectable" ? "ok" : c.status === "Not worth LPing" ? "bad" : c.status === "Blocked" ? "blocked" : "na";
+  const kind = c.status === "Protectable" ? "ok" : c.status === "Not worth LPing" ? "bad" : c.status === "Cover paused" ? "paused" : c.status === "Blocked" ? "blocked" : "na";
   const canPlan = c.status !== "Blocked" && c.status !== "Error";
   const earn = c.earn_per_day_1000_x30;
   const h = hue(a);
   const grad = kind === "blocked" ? "linear-gradient(135deg,#5A5470,#3A3450)" : `linear-gradient(135deg,hsl(${h} 90% 80%),hsl(${(h + 40) % 360} 75% 60%))`;
-  const flags = (c.warnings ?? []).map((f) => FLAG_LABEL[f] ?? f);
+  const flags = c.warnings ?? [];
   const reason = (c.reasons ?? []).join("; ");
   return (
     <article className="sf-card">
@@ -101,17 +115,11 @@ function PoolCard({ c }: { c: Card }) {
               {b === "USDC" ? "$" : b.slice(0, 1)}
             </span>
           </span>
-          <div style={{ minWidth: 0 }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
             <div className="sf-name">{a} <i>/ {b}</i></div>
             <div className="sf-sub">
               <span title={prov(c.age_hours)}>{age(c.age_hours.value)}</span>
               {c.tvl_usd && <> · <span title={prov(c.tvl_usd)}>TVL {usd(c.tvl_usd.value)}</span></>}
-              {c.fee_rate && <> · <span title={prov(c.fee_rate)}>fee {(c.fee_rate.value * 100).toFixed(2)}%</span></>}
-            </div>
-            <div className="sf-sub">
-              {c.tier && <span className="sf-tier">{c.tier}</span>}
-              {c.tier && <span> · cover {c.cover_tenor || "none"}{c.coverage_cap_usd ? `, max $${c.coverage_cap_usd}` : ""}</span>}
-              {c.devnet_enabled && <span className="sf-live"> · devnet live</span>}
             </div>
           </div>
         </div>
@@ -121,17 +129,11 @@ function PoolCard({ c }: { c: Card }) {
       <Spark c={c} kind={kind} />
 
       {earn ? (
-        <div className="sf-earn" title={prov(earn)}>
-          <span className="l">$1,000 earns, after cover at c = 30%{c.cover_tenor ? ` (${c.cover_tenor})` : ""}</span>
+        <div className="sf-earn" title={earnTitle(c)}>
+          <span className="l">$1,000 earns</span>
           <span className="v" style={{ color: earn.value < 0 ? "#FF9EAD" : "#F2F0FA" }}>
             {(earn.value < 0 ? "−$" : "$") + Math.abs(earn.value).toFixed(2)}<small> /day</small>
           </span>
-          {c.net_apr_after_cover && (
-            <span className="x">
-              {c.net_apr_after_cover["30"] && `Net APR ${(c.net_apr_after_cover["30"].value * 100).toFixed(0)}%`}
-              {c.fee_apr && ` · fee APR ${(c.fee_apr.value * 100).toFixed(0)}%`}
-            </span>
-          )}
         </div>
       ) : (
         <div className="sf-reason">
@@ -146,10 +148,15 @@ function PoolCard({ c }: { c: Card }) {
 
       <div className="sf-foot">
         <div className="sf-flags">
+          {c.tier && kind !== "blocked" && (
+            <span className="sf-flag tier" title={`Tier ${c.tier}: cover ${c.cover_tenor || "not offered"}${c.coverage_cap_usd ? `, max $${c.coverage_cap_usd} per market` : ""} (Calibration)`}>
+              {c.tier}{c.cover_tenor ? ` · ${c.cover_tenor}` : " · no cover"}
+            </span>
+          )}
+          {c.devnet_enabled && <span className="sf-flag tier">Devnet</span>}
           {flags.length > 0
-            ? flags.map((f) => <span key={f} className="sf-flag">{f}</span>)
+            ? flags.map((f) => <span key={f} className="sf-flag" title={f}>{shortFlag(f)}</span>)
             : earn && <span className="sf-flag clean">No flags</span>}
-          {c.hot && <span className="sf-flag" title={`heat ${c.heat.toFixed(0)}`}><Fire size={12} />&nbsp;heat {c.heat.toFixed(0)}</span>}
         </div>
         {canPlan && (
           <a className={"sf-cta" + (kind === "ok" ? " go" : "")} href={`#/plan/${c.address}`} aria-label={`Plan ${a} position`}>
@@ -211,13 +218,17 @@ export function Explore() {
     return () => io.disconnect();
   }, [more, loading, last, load]);
 
-  const counts = last?.counts ?? pages[0]?.counts ?? {};
+  const app = useApp();
+  const replay = app.cfg?.replay;
   return (
     <>
-      <div className="sf-head">
-        <h1>Explore</h1>
-        <span className="sf-chip"><span className="sf-dot" />Solana devnet · mainnet data</span>
-      </div>
+      <PageHead title="Explore" />
+      {replay && (
+        <Alert tone="info" title={`Demo market: ${replay.name} replay`}
+          action={<a className="sf-chip btn" href={`#/plan/${replay.pool}`}>Open replay market</a>}>
+          A real crash, replayed from recorded CoinGecko candles with a 10-minute cover term. Every other market is live.
+        </Alert>
+      )}
 
       <div className="sf-bar">
         <div className="sf-tabs" role="tablist" aria-label="Filter pools">
@@ -225,7 +236,6 @@ export function Explore() {
             <button key={t.id} role="tab" aria-selected={tab === t.id} className={tab === t.id ? "on" : ""} onClick={() => setTab(t.id)}>
               {t.id === "hot" && <Fire />}
               {t.label}
-              {t.count && counts[t.count] !== undefined && <span className="n">{counts[t.count]}</span>}
             </button>
           ))}
         </div>

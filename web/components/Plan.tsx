@@ -5,7 +5,7 @@ import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { PublicKey } from "@solana/web3.js";
 import { fmtPct, fmtPx, fmtUsd, prov, v3, type PlanResp } from "@/lib/safliq";
 import { buildLP, buildSwap, tokenBalance } from "@/lib/tx";
-import { useApp } from "./Shell";
+import { Alert, PageHead, ReplayAlert, useApp } from "./Shell";
 import { confirmByPolling } from "@/lib/rpc";
 
 // Position value share at a price move m (P/P0 − 1), from the quoter's
@@ -136,27 +136,34 @@ export function PlanPage({ pool }: { pool: string }) {
 
   const name = plan?.name ?? "…";
   const n = plan?.numbers ?? {};
+  const [base, quote] = name.split("/").map((s) => s.trim());
+  const p0 = n.p0_twap15?.value || 0;
+  const pct = (x: number) => (x >= 0 ? "+" : "−") + Math.abs(x * 100).toFixed(0) + "%";
+  const pnlNow = pl ? vAt(pl.v_curve, scen / 100) + (cov ? cov.c * (1 - vAt(pl.v_curve, scen / 100)) : 0) - costShare - 1 : 0;
+  const goodApr = !!pl && pl.net_apr_after_cover > 0;
+  const quoteLeft = Math.max(0, 60 - age);
   return (
     <>
-      <div className="sf-h1">
-        <a href="#/explore" className="sf-back" aria-label="Back to explore">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>
-        </a>
-        <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-          <h1>{name}</h1>
-          <span className="sub">
-            Meteora DLMM{n.tvl_usd && <> · <span title={prov(n.tvl_usd)}>TVL {fmtUsd(n.tvl_usd.value, 0)}</span></>}
-            {n.p0_twap15 && <> · <span title={prov(n.p0_twap15)}>P0 (15-min TWAP) ${fmtPx(n.p0_twap15.value)}</span></>}
-            {ev?.tier && <> · tier <b className="sf-tier">{ev.tier}</b></>}
-          </span>
-        </div>
-      </div>
+      <PageHead
+        small
+        title={name}
+        sub={<>Meteora DLMM{n.tvl_usd && <> · <span title={prov(n.tvl_usd)}>TVL {compactUsd(n.tvl_usd.value)}</span></>}{p0 > 0 && <> · <span title={prov(n.p0_twap15)}>P0 ${fmtPx(p0)}</span></>}</>}
+        left={
+          <>
+            <a href="#/explore" className="sf-back" aria-label="Back to explore">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>
+            </a>
+            <Coins a={base ?? ""} b={quote ?? ""} size={36} />
+          </>
+        }
+      />
 
-      {app.cfg?.experimental && <div className="sf-banner warn">Cover is Experimental: no tier passed validation. Coverage is capped at $100 per market.</div>}
-      {err && <div className="sf-banner bad">{err}</div>}
-      {ev && ev.status === "Blocked" && <div className="sf-banner bad">Blocked: {ev.reasons?.join("; ")}. No quote, no cover, no Add LP transaction.</div>}
+      {isReplay && <ReplayAlert />}
+      {app.cfg?.experimental && <Alert tone="warn" title="Cover is Experimental">No tier passed validation. Coverage is capped at $100 per market.</Alert>}
+      {err && <Alert tone="bad" title="Quote failed">{err}</Alert>}
+      {ev && ev.status === "Blocked" && <Alert tone="bad" title="Blocked">{ev.reasons?.join("; ")}. No quote, no cover, no Add LP transaction.</Alert>}
       {plan && !plan.devnet_enabled && ev?.status !== "Blocked" && (
-        <div className="sf-banner info">Live quote from mainnet data. This pool has no devnet mirror, so Add is off here: open a pool from the "Live on devnet" tab to transact.</div>
+        <Alert tone="info" title="Quote only">Live quote from mainnet data. This pool has no devnet mirror, so Add is off: open a pool from the &quot;Live on devnet&quot; tab to transact.</Alert>
       )}
 
       {pl && (
@@ -164,78 +171,75 @@ export function PlanPage({ pool }: { pool: string }) {
           <div className="sf-colmain">
             <section className="sf-panel">
               <div className="sf-row" style={{ alignItems: "center" }}>
-                <h2>Your PnL at expiry</h2>
+                <h2 title="Value from the quoter's 16-point curve of your Spot range; above P0 drawn flat at V0 (a lower bound). Includes premium and entry cost.">Your PnL at expiry</h2>
                 <span style={{ display: "flex", gap: 18 }}>
                   <span style={{ display: "flex", alignItems: "center", gap: 8 }}><span style={{ width: 18, height: 3, borderRadius: 2, background: "#836EF9" }} />With Safliq</span>
                   <span style={{ display: "flex", alignItems: "center", gap: 8 }}><span style={{ width: 18, borderTop: "2px dashed #7E7898" }} />Unprotected</span>
                 </span>
               </div>
-              <Chart curve={pl.v_curve} c={cov ? cov.c : 0} costShare={costShare} scen={scen} lo={pl.range_lower / (n.p0_twap15?.value || 1) - 1} hi={pl.range_upper / (n.p0_twap15?.value || 1) - 1} />
+              <Chart curve={pl.v_curve} c={cov ? cov.c : 0} costShare={costShare} scen={scen} lo={pl.range_lower / (p0 || 1) - 1} hi={pl.range_upper / (p0 || 1) - 1} />
               <div style={{ display: "flex", flexWrap: "wrap", gap: 24, alignItems: "center" }}>
                 <label style={{ flex: "1 1 280px", display: "flex", flexDirection: "column", gap: 8, fontSize: 13, color: "#A9A4C2" }}>
                   <span>Token moves {(scen >= 0 ? "+" : "") + scen}% by expiry</span>
                   <input type="range" min={-90} max={30} step={1} value={scen} onChange={(e) => setScen(Number(e.target.value))} />
                 </label>
-                <span style={{ fontSize: 40, fontWeight: 700, letterSpacing: "-0.03em", color: "#ff9ead" }}>
-                  {fmtPct(vAt(pl.v_curve, scen / 100) + (cov ? cov.c * (1 - vAt(pl.v_curve, scen / 100)) : 0) - costShare - 1)}
-                </span>
+                <span style={{ fontSize: 44, fontWeight: 700, letterSpacing: "-0.03em", color: pnlNow < 0 ? "#FF9EAD" : "#7EF0BE" }}>{fmtPct(pnlNow)}</span>
               </div>
-              <span className="hint">Value from the quoter&apos;s 16-point curve of your Spot range; above P0 drawn flat at V0 (a lower bound). Includes premium and entry cost.</span>
             </section>
 
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: 24 }}>
-              <section className="sf-panel" style={{ padding: 0, overflow: "hidden", gap: 0 }}>
-                <h2 style={{ padding: "18px 22px" }}>Position</h2>
-                <table className="sf-table"><tbody>
-                  <tr><th>LP range<small>Spot · {pl.bins} bins</small></th><td className="r">${fmtPx(pl.range_lower)} … ${fmtPx(pl.range_upper)}</td></tr>
-                  <tr><th>Value V0<small>Half swapped: {fmtUsd(pl.swap_usd)}</small></th><td className="r">{fmtUsd(pl.v0_usd)}</td></tr>
+            <div className="sf-two">
+              <section className="sf-box">
+                <h2>Position</h2>
+                <table className="sf-kt"><tbody>
+                  <tr title={`$${fmtPx(pl.range_lower)} … $${fmtPx(pl.range_upper)} · Spot, ${pl.bins} bins`}><th>LP range</th><td>{p0 ? `${pct(pl.range_lower / p0 - 1)} … ${pct(pl.range_upper / p0 - 1)}` : "—"}</td></tr>
+                  <tr title={`Half swapped: ${fmtUsd(pl.swap_usd)}`}><th>Position value V0</th><td>{fmtUsd(pl.v0_usd)}</td></tr>
+                  <tr title="c · V0, locked in the vault at purchase"><th>Max payout</th><td className="brand">{cov ? fmtUsd(cov.coverage) : "—"}</td></tr>
                   {isReplay ? (
-                    <tr><th>Fees and entry cost<small>pool TVL and reserves at the replayed time are not in OHLCV</small></th><td className="r muted">not estimated</td></tr>
-                  ) : (<>
-                  <tr><th>Expected fees per tenor<small title={prov(n.volume_24h_usd)}>pool volume · in range {fmtPct(pl.in_range, 0)} historically</small></th><td className="r good">{fmtUsd(pl.expected_fees_per_tenor)}</td></tr>
-                  <tr><th>Fee APR<small>after the bin-share decay</small></th><td className="r good">{fmtPct(pl.fee_apr, 0)}</td></tr>
-                  <tr><th>Entry and exit cost<small>pool fee both legs + Safliq 0.15% on the swap</small></th><td className="r warn">{fmtUsd(pl.entry_cost)}</td></tr>
-                  </>)}
-                  <tr><th>Slippage limit<small>min out enforced on the swap</small></th><td className="r">1.0%</td></tr>
+                    <tr title="Pool TVL and reserves at the replayed time are not in OHLCV"><th>Expected fees</th><td className="muted">not estimated</td></tr>
+                  ) : (
+                    <>
+                      <tr title={`Pool volume · in range ${fmtPct(pl.in_range, 0)} historically · fee APR ${fmtPct(pl.fee_apr, 0)}\n${prov(n.volume_24h_usd)}`}><th>Expected fees{ev?.tenor ? `, ${ev.tenor}` : ""}</th><td className="good">{fmtUsd(pl.expected_fees_per_tenor)}</td></tr>
+                      <tr title="Pool fee on both legs + Safliq 0.15% on the swap"><th>Entry and exit cost</th><td className="warn">{fmtUsd(pl.entry_cost)}</td></tr>
+                    </>
+                  )}
+                  <tr title="Minimum out enforced on the swap"><th>Slippage limit</th><td>1.0%</td></tr>
                 </tbody></table>
               </section>
-              <section className="sf-panel" style={{ padding: 0, overflow: "hidden", gap: 0 }}>
-                <h2 style={{ padding: "18px 22px" }}>Cover {ev?.tenor ? `· ${ev.tenor}` : ""}</h2>
+              <section className="sf-box">
+                <h2>Premium{ev?.tenor ? ` · ${ev.tenor}` : ""}</h2>
                 {cov ? (
-                  <table className="sf-table"><tbody>
-                    <tr><th>Coverage c · V0<small>locked in the vault at purchase</small></th><td className="r" style={{ color: "#C9BEFF" }}>{fmtUsd(cov.coverage)}</td></tr>
-                    <tr><th>Mean loss share, state cell<small>{cov.cell_level} · {cov.cell_windows.toLocaleString("en-US")} windows</small></th><td className="r">{fmtPct(cov.el_cell, 2)}</td></tr>
-                    <tr><th>Experience factor k<small>realized / predicted, 7 days</small></th><td className="r">{cov.k.toFixed(2)}</td></tr>
-                    <tr><th>Expected payout<small>c · V0 · k · EL</small></th><td className="r">{fmtUsd(cov.expected_payout)}</td></tr>
-                    {cov.subsidy > 0 && <tr><th>Subsidy<small>from Predict rake only</small></th><td className="r good">−{fmtUsd(cov.subsidy)}</td></tr>}
-                    <tr><th>App fee<small>10% of premium, to the treasury</small></th><td className="r muted">{fmtUsd(cov.app_fee)}</td></tr>
-                    <tr><th>Total premium{cov.floor_applied && <small>floor applied</small>}</th><td className="r" style={{ color: "#C9BEFF" }}>{fmtUsd(cov.premium)}</td></tr>
+                  <table className="sf-kt"><tbody>
+                    <tr title={`State cell ${cov.cell_level} · ${cov.cell_windows.toLocaleString("en-US")} historical windows`}><th>Loss share, this state</th><td>{fmtPct(cov.el_cell, 2)}</td></tr>
+                    <tr title="Realized ÷ predicted payouts over the last 7 days (0.8–3)"><th>Experience factor k</th><td>{cov.k.toFixed(2)}</td></tr>
+                    <tr title="c · V0 · k · expected loss share"><th>Expected payout</th><td>{fmtUsd(cov.expected_payout)}</td></tr>
+                    {cov.subsidy > 0 && <tr title="Paid from Predict rake only, never underwriter principal"><th>Rake subsidy</th><td className="good">−{fmtUsd(cov.subsidy)}</td></tr>}
+                    <tr title="10% of the premium, to the treasury"><th>App fee</th><td className="muted">{fmtUsd(cov.app_fee)}</td></tr>
+                    <tr title={cov.floor_applied ? "Floor applied" : ""}><th>Total premium</th><td className="brand">{fmtUsd(cov.premium)}</td></tr>
                   </tbody></table>
-                ) : null}
-                {cov ? null : (
-                  <p style={{ padding: "0 22px 22px", color: "#A9A4C2", margin: 0 }}>
-                    {ev?.cover_paused ? `Cover paused: ${ev.cover_paused}.` : !ev?.tenor_sec ? `No validated cover tenor for the ${ev?.tier} tier (Calibration). LP stays open.` : coverOn ? pl.why || ev?.reasons?.join("; ") : "Cover off."}
+                ) : (
+                  <p className="sf-box-note">
+                    {ev?.cover_paused ? `Cover paused: ${ev.cover_paused}.` : !ev?.tenor_sec ? `No validated cover tenor for the ${ev?.tier} tier (see Calibration). LP stays open.` : coverOn ? pl.why || ev?.reasons?.join("; ") : "Cover is off."}
                   </p>
                 )}
               </section>
             </div>
-            {pl?.scenarios?.length ? (
-              <section className="sf-panel" style={{ padding: 0, overflow: "hidden", gap: 0 }}>
-                <h2 style={{ padding: "18px 22px" }}>If the token drops by expiry</h2>
-                <table className="sf-table">
-                  <thead><tr><th>Drop</th><th className="r">Loss without cover</th><th className="r">Cover pays</th><th className="r">Loss with cover</th></tr></thead>
+
+            {pl.scenarios?.length ? (
+              <section className="sf-box">
+                <h2>If the token drops by expiry</h2>
+                <table className="sf-kt grid">
+                  <thead><tr><th>Drop</th><td>Loss, no cover</td><td>Cover pays</td><td>Loss with cover</td></tr></thead>
                   <tbody>
                     {pl.scenarios.map((sc) => (
-                      <tr key={sc.move}>
+                      <tr key={sc.move} title="Position value from the 16-point curve at the mainnet price, before premium and fees">
                         <th>{fmtPct(sc.move, 0)}</th>
-                        <td className="r warn">{fmtUsd(sc.loss_usd)}</td>
-                        <td className="r good">{fmtUsd(sc.payout_usd)}</td>
-                        <td className="r">{fmtUsd(sc.net_loss_usd)}</td>
+                        <td className="warn">{fmtUsd(sc.loss_usd)}</td>
+                        <td className="good">{fmtUsd(sc.payout_usd)}</td>
+                        <td>{fmtUsd(sc.net_loss_usd)}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
-                <span className="sf-src" style={{ padding: "12px 22px" }}>Position value from the 16-point curve at the mainnet price, before premium and fees. Maximum payout c · V0 = {cov ? fmtUsd(cov.coverage) : "no cover"}.</span>
               </section>
             ) : null}
             <span className="sf-src">Candles: {plan?.candles.source} · as of {plan && new Date(plan.candles.as_of).toLocaleTimeString("en-US")}</span>
@@ -250,49 +254,52 @@ export function PlanPage({ pool }: { pool: string }) {
               </div>
             </div>
             <div>
-              <div className="sf-row"><span>Holding period</span>
-                <span className="sf-seg" style={{ width: 150 }}>
-                  {[1, 7, 30].map((d) => <button key={d} className={hold === d ? "on" : ""} onClick={() => setHold(d)}>{d}d</button>)}
+              <div className="sf-row" style={{ alignItems: "center" }}>
+                <span>Cover{coverOn && coverAvail ? <> · pays <b>{cPct}%</b> of your loss</> : ""}</span>
+                <span className="sf-seg mini">
+                  <button className={coverOn && coverAvail ? "on" : ""} onClick={() => setCoverOn(true)} disabled={!coverAvail}>On</button>
+                  <button className={!coverOn || !coverAvail ? "on" : ""} onClick={() => setCoverOn(false)}>Off</button>
                 </span>
               </div>
+              {coverOn && coverAvail ? (
+                <>
+                  <input type="range" min={1} max={30} step={1} value={cPct} onChange={(e) => setCPct(Number(e.target.value))} aria-label="Share of your loss paid" />
+                  <div className="sf-row">
+                    <span>Tenor {ev?.tenor}</span>
+                    {ev?.coverage_cap_usd ? <span title={isReplay ? "Replay demo" : tierInfo?.test_pools ? `Validated on ${tierInfo.test_pools} test pools` : ""}>Max coverage ${ev.coverage_cap_usd}</span> : null}
+                  </div>
+                </>
+              ) : (
+                ev && !coverAvail && <span className="sf-row warn">{ev.cover_paused ? "Cover paused: " + ev.cover_paused : `No cover for the ${ev.tier ?? ev.status} tier. LP only.`}</span>
+              )}
+              {capped && <span className="sf-row bad">{plan?.cover_error}</span>}
             </div>
             <div>
-              <div className="sf-row"><span>Cover</span>
-                <span className="sf-seg" style={{ width: 150 }}>
-                  <button className={coverOn ? "on" : ""} onClick={() => setCoverOn(true)} disabled={!coverAvail}>On</button>
-                  <button className={!coverOn ? "on" : ""} onClick={() => setCoverOn(false)}>Off</button>
-                </span>
+              <span className="sf-row">Holding period</span>
+              <div className="sf-seg">
+                {[1, 7, 30].map((d) => <button key={d} className={hold === d ? "on" : ""} onClick={() => setHold(d)}>{d === 1 ? "1 day" : `${d} days`}</button>)}
               </div>
-              {coverOn && coverAvail && (
-                <>
-                  <div className="sf-row"><span>Share of your loss paid, c</span><b>{cPct}%</b></div>
-                  <input type="range" min={1} max={30} step={1} value={cPct} onChange={(e) => setCPct(Number(e.target.value))} aria-label="Coverage share" />
-                  <div className="sf-row"><span>Tenor</span><b>{ev?.tenor}</b></div>
-                  {ev?.coverage_cap_usd ? (
-                    <div className="sf-row"><span>Max coverage</span><b>${ev.coverage_cap_usd} per market{isReplay ? " (replay demo)" : tierInfo?.test_pools ? ` (validated on ${tierInfo.test_pools} test pools)` : ""}</b></div>
-                  ) : null}
-                </>
-              )}
-              {!coverAvail && ev && <span className="hint warn" style={{ fontSize: 12 }}>{ev.cover_paused ? "Cover paused: " + ev.cover_paused : `No cover for this pool (${ev.tier ?? ev.status}). LP only.`}</span>}
-              {capped && <span className="hint bad" style={{ fontSize: 12 }}>{plan?.cover_error}</span>}
             </div>
             {isReplay ? (
-            <div className="sf-big">
-              <span className="l">Premium for the 10-minute replay cover</span>
-              <span className="v">{cov ? fmtUsd(cov.premium) : "—"}</span>
-              <span className="l">Pays {fmtPct(cov?.c ?? 0, 0)} of your loss below P0 at expiry. Priced with the 1h model; fees are not estimated in the replay.</span>
-            </div>
+              <div className="sf-big">
+                <span className="l">Premium, 10-minute replay cover</span>
+                <span className="v">{cov ? fmtUsd(cov.premium) : "—"}</span>
+                <span className="l">Priced with the 1h model. Fees are not estimated in the replay.</span>
+              </div>
             ) : (
-            <div className="sf-big">
-              <span className="l">Net APR after cover</span>
-              <span className="v" style={{ color: pl && pl.net_apr_after_cover > 0 ? "#F2F0FA" : "#FF9EAD" }}>{pl ? fmtPct(pl.net_apr_after_cover, 0) : "—"}</span>
-              {pl && <span className="l">{fmtUsd(pl.earn_per_day_usd)} per day on {fmtUsd(amount, 0)} · {ev?.status}</span>}
-            </div>
+              <div className="sf-big">
+                <span className="l" style={{ color: goodApr ? "#6EE7B0" : "#FF9EAD" }}>Net APR after cover</span>
+                <span className="v" style={{ color: goodApr ? "#F2F0FA" : "#FF9EAD" }}>{fmtPct(pl.net_apr_after_cover, 0)}</span>
+                <span className="l">{fmtUsd(pl.earn_per_day_usd)} per day on {fmtUsd(amount, 0)}</span>
+              </div>
             )}
-            <div>
-              <div className="sf-row">
-                <span>{loading ? "Quoting…" : `Quote ${Math.max(0, 60 - age)}s`}</span>
-                <span className="good">Mainnet CoinGecko data, ≤ 60 s old</span>
+            <div className="sf-go">
+              <div className="sf-row small">
+                <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
+                  {loading ? "Quoting…" : `Quote ${quoteLeft} s`}
+                </span>
+                <span className="good" style={{ display: "flex", alignItems: "center", gap: 6 }}><span className="sf-dot" />Mainnet CoinGecko data</span>
               </div>
               {step === "done" ? (
                 <a className="sf-btn done" href="#/positions">View position</a>
@@ -302,13 +309,33 @@ export function PlanPage({ pool }: { pool: string }) {
                   {step === "swap" ? "Swapping…" : step === "lp" ? "Adding position…" : !wallet.publicKey ? "Connect wallet" : coverOn && coverAvail ? "Add with cover" : "Add LP"}
                 </button>
               )}
-              {result && <a className="sf-src" href={app.explorer(result)} target="_blank" rel="noreferrer">{result}</a>}
-              <span className="sf-src">Two transactions: the swap, then fee + position{coverOn && coverAvail ? " + cover (co-signed by the Safliq quoter)" : ""}.</span>
+              {result && <a className="sf-src" href={app.explorer(result)} target="_blank" rel="noreferrer">View transaction</a>}
+              <span className="sf-src">Two signatures: the swap, then fee + position{coverOn && coverAvail ? " + cover, co-signed by the Safliq quoter" : ""}.</span>
             </div>
           </aside>
         </div>
       )}
       {!pl && !err && <div className="sf-skel" />}
     </>
+  );
+}
+
+function compactUsd(v: number): string {
+  if (v >= 1e6) return "$" + (v / 1e6).toFixed(1) + "M";
+  if (v >= 1e3) return "$" + (v / 1e3).toFixed(0) + "k";
+  return "$" + v.toFixed(0);
+}
+
+export function Coins({ a, b, size = 34 }: { a: string; b: string; size?: number }) {
+  let h = 0;
+  for (const ch of a) h = (h * 31 + ch.charCodeAt(0)) % 360;
+  const off = Math.round(size * 0.6);
+  return (
+    <span className="sf-coins" style={{ width: size + off, height: size }}>
+      <span className="a" style={{ width: size, height: size, background: `linear-gradient(135deg,hsl(${h} 90% 80%),hsl(${(h + 40) % 360} 75% 60%))` }}>{a.slice(0, 1)}</span>
+      <span className="b" style={{ left: off, width: size, height: size, background: b === "USDC" ? "#2775CA" : b === "SOL" ? "#14F195" : "#3A3450", color: b === "SOL" ? "#0B0712" : "#fff", borderColor: "var(--bg)" }}>
+        {b === "USDC" ? "$" : b.slice(0, 1)}
+      </span>
+    </span>
   );
 }

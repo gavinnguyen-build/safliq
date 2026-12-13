@@ -24,6 +24,9 @@ type Ctx = {
   toast: (t: Omit<Toast, "id">) => void;
   sendTx: (tx: Transaction | VersionedTransaction, label: string) => Promise<string>;
   explorer: (sig: string) => string;
+  faucet: () => void;
+  faucetBusy: boolean;
+  cluster: string;
 };
 
 const AppCtx = createContext<Ctx | null>(null);
@@ -63,6 +66,64 @@ const NAV: { id: string; label: string; icon: ReactNode }[] = [
   { id: "vault", label: "Vault", icon: <><rect x="3" y="4" width="18" height="16" rx="3" /><circle cx="12" cy="12" r="3.5" /></> },
   { id: "calibration", label: "Calibration", icon: <><path d="M4 20L20 4" /><path d="M4 4v16h16" /></> },
 ];
+
+/** Page title row: title (and anything left of it) with the page's own
+ * actions, then Get tUSDC, the cluster and the wallet, as in the design. */
+export function PageHead({ title, left, right, sub, small }: { title: ReactNode; left?: ReactNode; right?: ReactNode; sub?: ReactNode; small?: boolean }) {
+  const app = useApp();
+  const wallet = useWallet();
+  return (
+    <div className="sf-head">
+      <div className={"sf-title" + (small ? " small" : "")}>
+        {left}
+        <div>
+          <h1>{title}</h1>
+          {sub && <div className="sf-title-sub">{sub}</div>}
+        </div>
+      </div>
+      <div className="sf-actions">
+        {right}
+        {wallet.publicKey && app.cfg?.deployment && (
+          <button className="sf-chip btn" onClick={app.faucet} disabled={app.faucetBusy} title={app.usdc === null ? "Free test USDC" : `Balance ${app.usdc.toLocaleString("en-US", { maximumFractionDigits: 2 })} tUSDC · get 1,000 free test USDC`}>
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M12 3c3.5 4.5 6 7.6 6 10.5a6 6 0 01-12 0C6 10.6 8.5 7.5 12 3z" /></svg>
+            {app.faucetBusy ? "Sending…" : "Get tUSDC"}
+          </button>
+        )}
+        <span className="sf-chip"><span className="sf-dot" />Solana {app.cluster}</span>
+        <WalletMultiButton />
+      </div>
+    </div>
+  );
+}
+
+/** One-line notice in the design's alert style (Positions "Risk rising"). */
+export function Alert({ tone = "warn", title, children, action }: { tone?: "warn" | "bad" | "info"; title: ReactNode; children?: ReactNode; action?: ReactNode }) {
+  return (
+    <div className={"sf-alert " + tone} role="status">
+      <span className="ico">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+          {tone === "info" ? <><circle cx="12" cy="12" r="9" /><path d="M12 8h.01M11 12h1v5h1" /></> : <><path d="M4 18l5-6 4 3 7-9" /><path d="M15 6h5v5" /></>}
+        </svg>
+      </span>
+      <div className="txt"><b>{title}</b>{children && <span>{children}</span>}</div>
+      {action}
+    </div>
+  );
+}
+
+/** The REPLAY notice for the demo market (SPEC 12): pool and time range. */
+export function ReplayAlert() {
+  const app = useApp();
+  const r = app.cfg?.replay;
+  if (!r) return null;
+  return (
+    <Alert tone="warn" title={<>REPLAY · {r.name}</>}
+      action={<a className="sf-chip btn" href={`https://www.geckoterminal.com/solana/pools/${r.pool}`} target="_blank" rel="noreferrer">Check the data</a>}>
+      Real CoinGecko minute candles of pool {r.pool.slice(0, 4)}…{r.pool.slice(-4)}, {r.start.replace("T", " ").slice(0, 16)} to {r.end.replace("T", " ").slice(0, 16)} UTC, played back in real time
+      {r.started ? ` since ${new Date(r.started_at!).toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" })}` : " (not started)"}. Only this market replays; every other market is live.
+    </Alert>
+  );
+}
 
 export function Shell() {
   const route = useRoute();
@@ -132,7 +193,7 @@ export function Shell() {
     }
   };
 
-  const ctx: Ctx = { cfg, cfgError, usdc, refresh: () => setTick((t) => t + 1), toast, sendTx, explorer };
+  const ctx: Ctx = { cfg, cfgError, usdc, refresh: () => setTick((t) => t + 1), toast, sendTx, explorer, faucet, faucetBusy: busy, cluster };
 
   return (
     <AppCtx.Provider value={ctx}>
@@ -153,30 +214,8 @@ export function Shell() {
           </div>
         </aside>
         <main className="sf-main">
-          <div className="sf-top">
-            <span className="sf-chip"><span className="sf-dot" />{cluster}</span>
-            {wallet.publicKey && dep && (
-              <button className="sf-chip btn" onClick={faucet} disabled={busy} title="Free test USDC (devnet faucet)">
-                {usdc === null ? "…" : usdc.toLocaleString("en-US", { maximumFractionDigits: 2 })} tUSDC <b>{busy ? "…" : "+"}</b>
-              </button>
-            )}
-            <WalletMultiButton />
-          </div>
-          {cfgError && <div className="sf-banner bad">API unreachable: {cfgError}</div>}
-          {cfg?.deployment_error && <div className="sf-banner warn">{cfg.deployment_error}</div>}
-          {cfg?.replay && (page === "positions" || (page === "plan" && route[1] === cfg.replay.pool)) && (
-            <div className="sf-banner warn">
-              <b>REPLAY</b>: real data from pool {cfg.replay.pool} ({cfg.replay.name}), {cfg.replay.start.replace("T", " ").slice(0, 16)} to {cfg.replay.end.replace("T", " ").slice(0, 16)} UTC,
-              {" "}played back in real time{cfg.replay.started ? ` since ${new Date(cfg.replay.started_at!).toLocaleTimeString("en-US")}` : " (not started)"}. Only the replay market uses it; every other market is live.
-              {" "}<a href={`https://www.geckoterminal.com/solana/pools/${cfg.replay.pool}`} target="_blank" rel="noreferrer">Check on GeckoTerminal</a>
-            </div>
-          )}
-          {page === "explore" && cfg?.replay && (
-            <div className="sf-banner info">
-              Demo mode: the replay market plays back a real crash of {cfg.replay.name} with a 10-minute cover term.{" "}
-              <a href={`#/plan/${cfg.replay.pool}`}>Open the replay market</a>
-            </div>
-          )}
+          {cfgError && <Alert tone="bad" title="API unreachable">{cfgError}</Alert>}
+          {cfg?.deployment_error && <Alert tone="warn" title="Devnet deployment">{cfg.deployment_error}</Alert>}
           {page === "explore" && <Explore />}
           {page === "plan" && route[1] && <PlanPage key={route[1]} pool={route[1]} />}
           {page === "predict" && <Predict />}
