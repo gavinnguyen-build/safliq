@@ -6,7 +6,7 @@ import { PublicKey, Transaction } from "@solana/web3.js";
 import { ROUND_STATUS, fmtPx, fmtUsd, usdc, v3, type RoundRow } from "@/lib/safliq";
 import { claimIx, placeBetIx } from "@/lib/tx";
 import { winnerPayout } from "@/lib/payout";
-import { useApp } from "./Shell";
+import { Alert, PageHead, useApp } from "./Shell";
 
 function rangeLabel(edges: number[], i: number): string {
   if (i === 0) return `< $${fmtPx(edges[0])}`;
@@ -80,19 +80,16 @@ export function Predict() {
 
   return (
     <>
-      <div className="sf-head">
-        <h1>Predict</h1>
-        <div className="sf-tabs" role="tablist">
-          {syms.map((s) => <button key={s} className={s === cur ? "on" : ""} onClick={() => { setSym(s); setPick(null); }}>{s}</button>)}
-        </div>
-      </div>
-      <p className="muted" style={{ margin: "-12px 0 0", maxWidth: 820 }}>
-        15-minute parimutuel rounds on the price range at close. Bets are open for the first 15 minutes; the price is the 5-minute TWAP of the token&apos;s reference
-        pool from CoinGecko at close. Winners split 80% of the losing stakes pro rata; 20% goes to the cover vault. No winner: every bet is refunded.
-        Bets tagged <span className="sf-bot">BOT</span> come from the Safliq demo bettor.
-      </p>
-      {err && <div className="sf-banner bad">{err}</div>}
-      {keeper.err && <div className="sf-banner warn">Keeper: {keeper.err}</div>}
+      <PageHead
+        title="Predict"
+        right={<div className="sf-tabs" role="tablist">{syms.map((s) => <button key={s} className={s === cur ? "on" : ""} onClick={() => { setSym(s); setPick(null); }}>{s}</button>)}</div>}
+      />
+      <Alert tone="info" title="15-minute rounds on where the price closes">
+        Bets are open for the first 15 minutes; the result is the 5-minute TWAP of the token&apos;s reference pool from CoinGecko at close. Winners split 80% of the
+        losing stakes pro rata, 20% goes to the cover vault. No winner: every bet is refunded. Bets tagged <span className="sf-bot">BOT</span> come from the Safliq demo bettor.
+      </Alert>
+      {err && <Alert tone="bad" title="Rounds unavailable">{err}</Alert>}
+      {keeper.err && <Alert tone="warn" title="Keeper">{keeper.err}</Alert>}
 
       {open && open.meta ? (
         <section className="sf-panel">
@@ -100,8 +97,8 @@ export function Predict() {
             <h2>{cur} round · closes {new Date(open.round.CloseTS * 1000).toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" })}</h2>
             <span>Betting closes in <b>{clock(open.round.LockTS - now)}</b></span>
           </div>
-          <span className="sf-src" title={open.meta.range_source}>
-            P_ref ${fmtPx(open.meta.p_ref_usd)} · σ15 {(open.meta.sigma_15m * 100).toFixed(2)}% · ranges at P_ref·e^(kσ), k = −1.5…+1.5 · {open.meta.range_source} · as of {new Date(open.meta.range_as_of).toLocaleTimeString("en-US")}
+          <span className="sf-src" title={`${open.meta.range_source}\nas of ${new Date(open.meta.range_as_of).toLocaleString("en-US")}`}>
+            Reference ${fmtPx(open.meta.p_ref_usd)} · σ15 {(open.meta.sigma_15m * 100).toFixed(2)}% · ranges at P_ref·e^(kσ), k = −1.5…+1.5 · CoinGecko onchain OHLCV, as of {new Date(open.meta.range_as_of).toLocaleTimeString("en-US")}
           </span>
           <div className="sf-ranges">
             {open.meta.edges_usd && Array.from({ length: 8 }, (_, i) => {
@@ -129,7 +126,7 @@ export function Predict() {
               {!wallet.publicKey ? "Connect wallet" : pick === null ? "Pick a range" : busy ? "Betting…" : `Bet ${fmtUsd(stake, 0)}`}
             </button>
           </div>
-          <span className="sf-src">Pool {fmtUsd(usdc(open.total))} · round account {open.round.Address}</span>
+          <span className="sf-src" title={`Round account ${open.round.Address}`}>Pool {fmtUsd(usdc(open.total))} · round {open.round.Address.slice(0, 4)}…{open.round.Address.slice(-4)}</span>
         </section>
       ) : (
         <section className="sf-panel">
@@ -142,9 +139,8 @@ export function Predict() {
         </section>
       )}
 
-      <section className="sf-panel" style={{ padding: 0, gap: 0, overflow: "hidden" }}>
-        <h2 style={{ padding: "18px 22px" }}>Rounds</h2>
-        <table className="sf-table">
+      <section className="sf-box" style={{ overflowX: "auto" }}>
+        <table className="sf-hist">
           <thead><tr><th>Close</th><th>Status</th><th className="r">Pool</th><th>Result</th><th>Your bets</th></tr></thead>
           <tbody>
             {past.slice(0, 20).map((r) => {
@@ -152,14 +148,14 @@ export function Predict() {
               const measuringNow = st === 0 && now >= r.round.LockTS;
               return (
                 <tr key={r.round.Address}>
-                  <td>{new Date(r.round.CloseTS * 1000).toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</td>
-                  <td>{measuringNow ? "Measuring" : ROUND_STATUS[st]}</td>
+                  <td className="d" style={{ whiteSpace: "nowrap" }}>{new Date(r.round.CloseTS * 1000).toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false })}</td>
+                  <td><span className={"sf-status " + (measuringNow ? "warn" : st === 1 ? "ok" : "na")}>{measuringNow ? "Measuring" : st === 2 ? "Refunded" : ROUND_STATUS[st]}</span></td>
                   <td className="r">{fmtUsd(usdc(r.total))}{r.bot_stake.some((x) => x > 0) && <> <span className="sf-bot">BOT</span></>}</td>
                   <td>
                     {st === 1 && r.meta && <>Closed ${fmtPx(r.meta.settlement?.price_usd ?? r.round.Price / 1e12)} → {rangeLabel(r.meta.edges_usd, r.round.Winner)}</>}
                     {st === 2 && "No bet on the winning range: all refunded"}
                     {st === 3 && "No price within 1h: all refunded"}
-                    {r.meta?.settlement && <small className="sf-src" title={r.meta.settlement.evidence}>{r.meta.settlement.source}</small>}
+                    {r.meta?.settlement && <small className="sf-src" title={`${r.meta.settlement.source}\n${r.meta.settlement.evidence}`}> · 5-min TWAP, CoinGecko</small>}
                   </td>
                   <td>
                     {(r.my_bets ?? []).map((b) => {

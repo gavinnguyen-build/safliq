@@ -68,3 +68,9 @@ Reason: on public devnet the RPC that answered `getSlot` was ahead of the node t
 ## 2026-12-13 — Devnet SOL budget for the keeper and BOT
 
 Each Predict round's account rent is paid by the oracle, and each BOT bet's by the bot: about 1.7 SOL a day for 3 tokens (estimate, to be measured). Choice: fund both from the deployer and top them up from the faucet as needed through judging (Dec 22). The program is not changed to close accounts: no program change after the invariant tests passed.
+
+## 2026-12-14 — UI follows `Safliq UI UX.html`; where the design's numbers do not exist, show real ones
+- Calibration: the design's "Dead pools" tile becomes "Windows that paid" (we have no dead-pool count per tier/tenor), and its 0.6–0.9 target band becomes the real pass rule (overall ≤ 0.9, each age bucket ≤ 1.0). Reason: no invented targets or counts.
+- Vault: "7d return" becomes "Return since launch" (sfLP price − 1); the vault is younger than 7 days. Daily in/out bars and exposure come from the devnet program accounts (`/api/vault` `daily`, `exposure`, `share_price`).
+- Positions: the cover line on the chart is the entry price, because proportional cover pays from the first cent below P0.
+- Predict has no screen in the design; it uses the same components (PageHead, Alert, history table).

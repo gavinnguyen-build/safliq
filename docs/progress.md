@@ -56,3 +56,6 @@ One entry per step (what shipped, what was cut, test results, links).
 - **Open**:
   - Hosting: no credential here. Until it is hosted, the keeper runs on this Mac and stops when the Mac sleeps or loses its network; a 20-minute network gap on Dec 13 delayed settlements by up to an hour.
   - SOL budget: about 1.7 SOL a day (estimate) for round and BOT bet rent.
+
+## 2026-12-14 — UI redone to match the design file
+Explore, Plan, Positions, Vault, Calibration rebuilt against `Safliq UI UX.html` (layout, sizes, colours taken from the file); Predict restyled in the same system. The wallet button is on every page. API adds a price series to active covers and daily flows / exposure / sfLP price to the vault. Checked: `tsc` clean, `go vet` + build OK, each page screenshotted against the design PNGs with no page errors; README screenshots refreshed.
