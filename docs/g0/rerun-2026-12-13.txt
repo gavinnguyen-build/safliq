@@ -1,0 +1,89 @@
+pools: 30 (trending 24, new_pools 0, megafilter newest 6)
+cohort: 904 pools scanned, screening with hourly candles
+cohort: kept 182 of 904 pools, 18340 windows, 17 left out for market hours
+cohort: 904 pools scanned, 182 kept, 17 left out (market hours), 23 with dead windows, 18340 windows (1471 dead)
+  age <1d   windows   3761  dead  15.6%
+  age 1-3d  windows   4493  dead   9.6%
+  age 3-14d windows   4104  dead  11.0%
+  age >14d  windows   5982  dead   0.0%
+
+            pool     token  age h  TVL $k  vol24 $k  fee %  headline APR  fee APR  in range  n own  n cohort  prem/day X20    X30    X40  net APR X20       X30       X40                                                               status
+       BP / USDC        BP   6349    1873        54   0.00                                                                                                                                                           Blocked: freeze_authority
+      MASK / SOL      MASK   1875      73        29   0.00                                                                                                                                                               Blocked: transfer_fee
+    OPENAI / SOL    OPENAI  10869      10       250   0.00                                                                                                                                Blocked: freeze_authority,transfer_fee,transfer_hook
+      SPCX / SOL      SPCX   4395     370       282   0.00                                                                                                                                             Blocked: freeze_authority,transfer_hook
+   OPENAI / USDC    OPENAI  10807      89       227   0.00                                                                                                                                Blocked: freeze_authority,transfer_fee,transfer_hook
+    OPENAI / SOL    OPENAI     21      39       355   0.00                                                                                                                                Blocked: freeze_authority,transfer_fee,transfer_hook
+     xSOL / USDC      xSOL  10972      31       210   0.75                                                                                                                                              Cover unavailable: TVL $30857 < $50000
+     ANSEM / SOL     ANSEM   4027     105        80   0.20                                                                                                                                      Cover unavailable: 24h volume $77975 < $100000
+   USELESS / SOL   USELESS   5426     222        79   0.20                                                                                                                                      Cover unavailable: 24h volume $77947 < $100000
+     STRK / USDC      STRK   7953     165         6   0.20                                                                                                                                       Cover unavailable: 24h volume $6208 < $100000
+  FRONTIER / SOL  FRONTIER   1303       9       427   0.25                                                                                                                                               Cover unavailable: TVL $8617 < $50000
+     mihao / SOL     mihao    770      24       122   0.20                                                                                                                                              Cover unavailable: TVL $24308 < $50000
+      BEAT / SOL      BEAT     10       7       159   0.20                                                                                                                                               Cover unavailable: TVL $8170 < $50000
+    FAUCAT / SOL    FAUCAT     10       1       124   2.00                                                                                                                                               Cover unavailable: TVL $1714 < $50000
+   CALYPSO / SOL   CALYPSO     29      30       382   2.00                                                                                                                                              Cover unavailable: TVL $26929 < $50000
+    TRUMP / USDC     TRUMP  16651    3118       451   0.10          5.3%     5.0%     99.5%   1224      5982          0.7%   0.6%   0.5%      -272.4%   -218.1%   -173.9%                                      Eligible, not worth LPing [age]
+     Punch / SOL     Punch   7113      63       590   0.20        663.0%   173.1%     54.6%     48      3160          0.1%   0.0%   0.0%        89.1%    111.2%    114.1%                                      Eligible, protectable [age+tvl]
+     ETCHY / SOL     ETCHY    533     183       533   1.00       1041.6%   751.6%     62.6%    479      3003          0.1%   0.0%   0.0%       637.6%    679.3%    679.3%                                      Eligible, protectable [age+tvl]
+     STONK / SOL     STONK   2943     424       801   0.20        137.0%   104.8%     94.2%   1212      3003          0.1%   0.0%   0.0%        51.4%     79.8%     79.8%                                      Eligible, protectable [age+tvl]
+      SLC / USDC       SLC   1138     848       147   0.30         18.9%     5.7%    100.0%     52      3003          1.1%   0.9%   0.7%      -443.5%   -351.5%   -284.6%                                  Eligible, not worth LPing [age+tvl]
+       MET / SOL       MET  10010     392       135   0.20         24.8%    19.5%    100.0%   1220      3003          0.8%   0.6%   0.5%      -284.2%   -221.9%   -177.2%                                  Eligible, not worth LPing [age+tvl]
+     Punch / SOL     Punch   7238     114       386   1.00       1190.9%   267.6%     42.9%     69      3003          0.3%   0.1%   0.0%        76.7%    146.8%    175.0%                                      Eligible, protectable [age+tvl]
+   ANTFUN / USDT    ANTFUN   3742    7905       157   0.03          0.2%     0.1%     98.2%   1224      5982          0.4%   0.3%   0.2%      -141.3%   -109.4%    -87.1%                                      Eligible, not worth LPing [age]
+      HYPE / SOL      HYPE   5426     451      2059   0.04         67.0%    75.1%    100.0%   1224      3003          0.4%   0.3%   0.2%       -81.9%    -41.5%    -18.7%                                  Eligible, not worth LPing [age+tvl]
+    FIGHT / USDC     FIGHT   7795     131       266   0.20        148.0%    14.9%     86.8%   1148      3003          1.2%   0.9%   0.7%      -448.6%   -341.4%   -271.7%                                  Eligible, not worth LPing [age+tvl]
+       ZEC / SOL       ZEC   5426     210       289   0.10         49.9%    19.2%     98.8%   1203      3003          0.4%   0.3%   0.2%      -156.3%   -115.8%    -93.1%                                  Eligible, not worth LPing [age+tvl]
+       MET / SOL       MET   5425      53       102   0.04         28.2%    14.7%    100.0%   1194      3160          0.7%   0.6%   0.5%      -340.1%   -295.0%   -251.2%                                  Eligible, not worth LPing [age+tvl]
+      BEAT / SOL      BEAT     20      60       780   1.00       4622.0%  2540.4%     56.2%      0      3690         31.3%  24.1%  17.5%     -8996.8%  -6355.1%  -3945.5%                                  Eligible, not worth LPing [age+tvl]
+      BEAT / SOL      BEAT     21     115       844   3.00       7826.4%  2313.7%     56.6%      0      3528         32.4%  25.0%  18.2%     -9704.6%  -7004.0%  -4510.2%                                  Eligible, not worth LPing [age+tvl]
+      LOOK / SOL      LOOK  11164      31        23   0.00                                                                                                                 Error: lb_pair: lb_pair HSemLnpwZ3fk9iNNMPUCXs6NSQoi7y3N941ExYz9ANB
+
+Cost breakdown, each as APR (premium over T = 24h annualized; entry cost over H = 7 days):
+           pool   token    X  fee APR     fair  surcharge   margin  floor  entry cost   net APR  P(pay)  dead share                         rug flags
+   TRUMP / USDC   TRUMP  20%     5.0%     9.1%     214.4%    44.7%   0.0%        9.2%   -272.4%    0.01        0.00                     top10_over_70
+   TRUMP / USDC   TRUMP  30%     5.0%     0.4%     177.9%    35.7%   0.0%        9.2%   -218.1%    0.00        0.00                     top10_over_70
+   TRUMP / USDC   TRUMP  40%     5.0%     0.0%     141.4%    28.3%   0.0%        9.2%   -173.9%    0.00        0.00                     top10_over_70
+    Punch / SOL   Punch  20%   173.1%    23.9%       0.0%     4.8%   0.0%       55.3%     89.1%    0.01        0.00                                  
+    Punch / SOL   Punch  30%   173.1%     5.4%       0.0%     1.1%   0.0%       55.3%    111.2%    0.00        0.00                                  
+    Punch / SOL   Punch  40%   173.1%     0.3%       0.0%     0.1%   3.3%       55.3%    114.1%    0.00        0.00                                  
+    ETCHY / SOL   ETCHY  20%   751.6%    37.8%       0.0%     7.6%   0.0%       68.6%    637.6%    0.02        0.00                                  
+    ETCHY / SOL   ETCHY  30%   751.6%     1.7%       0.0%     0.3%   1.6%       68.6%    679.3%    0.00        0.00                                  
+    ETCHY / SOL   ETCHY  40%   751.6%     0.0%       0.0%     0.0%   3.7%       68.6%    679.3%    0.00        0.00                                  
+    STONK / SOL   STONK  20%   104.8%    26.8%       0.0%     5.4%   0.0%       21.3%     51.4%    0.02        0.00                                  
+    STONK / SOL   STONK  30%   104.8%     1.0%       0.0%     0.2%   2.4%       21.3%     79.8%    0.00        0.00                                  
+    STONK / SOL   STONK  40%   104.8%     0.0%       0.0%     0.0%   3.7%       21.3%     79.8%    0.00        0.00                                  
+     SLC / USDC     SLC  20%     5.7%    22.9%     321.6%    68.9%   0.0%       35.7%   -443.5%    0.01        0.00  mint_authority_set,top10_over_70
+     SLC / USDC     SLC  30%     5.7%     1.0%     266.9%    53.6%   0.0%       35.7%   -351.5%    0.00        0.00  mint_authority_set,top10_over_70
+     SLC / USDC     SLC  40%     5.7%     0.0%     212.1%    42.4%   0.0%       35.7%   -284.6%    0.00        0.00  mint_authority_set,top10_over_70
+      MET / SOL     MET  20%    19.5%    16.1%     214.4%    46.1%   0.0%       27.0%   -284.2%    0.01        0.00                     top10_over_70
+      MET / SOL     MET  30%    19.5%     0.7%     177.9%    35.7%   0.0%       27.0%   -221.9%    0.00        0.00                     top10_over_70
+      MET / SOL     MET  40%    19.5%     0.0%     141.4%    28.3%   0.0%       27.0%   -177.2%    0.00        0.00                     top10_over_70
+    Punch / SOL   Punch  20%   267.6%    91.3%       0.0%    18.3%   0.0%       81.4%     76.7%    0.03        0.00                                  
+    Punch / SOL   Punch  30%   267.6%    32.8%       0.0%     6.6%   0.0%       81.4%    146.8%    0.01        0.00                                  
+    Punch / SOL   Punch  40%   267.6%     9.3%       0.0%     1.9%   0.0%       81.4%    175.0%    0.00        0.00                                  
+  ANTFUN / USDT  ANTFUN  20%     0.1%     8.7%     107.2%    23.2%   0.0%        2.3%   -141.3%    0.01        0.00                     top10_over_50
+  ANTFUN / USDT  ANTFUN  30%     0.1%     0.4%      89.0%    17.9%   0.0%        2.3%   -109.4%    0.00        0.00                     top10_over_50
+  ANTFUN / USDT  ANTFUN  40%     0.1%     0.0%      70.7%    14.1%   0.0%        2.3%    -87.1%    0.00        0.00                     top10_over_50
+     HYPE / SOL    HYPE  20%    75.1%    16.1%     107.2%    24.7%   0.0%        9.0%    -81.9%    0.01        0.00                mint_authority_set
+     HYPE / SOL    HYPE  30%    75.1%     0.7%      89.0%    17.9%   0.0%        9.0%    -41.5%    0.00        0.00                mint_authority_set
+     HYPE / SOL    HYPE  40%    75.1%     0.0%      70.7%    14.1%   0.0%        9.0%    -18.7%    0.00        0.00                mint_authority_set
+   FIGHT / USDC   FIGHT  20%    14.9%    37.9%     321.6%    71.9%   0.0%       32.0%   -448.6%    0.02        0.00  mint_authority_set,top10_over_70
+   FIGHT / USDC   FIGHT  30%    14.9%     3.3%     266.9%    54.0%   0.0%       32.0%   -341.4%    0.00        0.00  mint_authority_set,top10_over_70
+   FIGHT / USDC   FIGHT  40%    14.9%     0.0%     212.1%    42.4%   0.0%       32.0%   -271.7%    0.00        0.00  mint_authority_set,top10_over_70
+      ZEC / SOL     ZEC  20%    19.2%    16.2%     107.2%    24.7%   0.0%       27.4%   -156.3%    0.01        0.00                mint_authority_set
+      ZEC / SOL     ZEC  30%    19.2%     0.7%      89.0%    17.9%   0.0%       27.4%   -115.8%    0.00        0.00                mint_authority_set
+      ZEC / SOL     ZEC  40%    19.2%     0.0%      70.7%    14.1%   0.0%       27.4%    -93.1%    0.00        0.00                mint_authority_set
+      MET / SOL     MET  20%    14.7%     1.1%     214.4%    43.1%   0.0%       96.2%   -340.1%    0.00        0.00                     top10_over_70
+      MET / SOL     MET  30%    14.7%     0.0%     177.9%    35.6%   0.0%       96.2%   -295.0%    0.00        0.00                     top10_over_70
+      MET / SOL     MET  40%    14.7%     0.0%     141.4%    28.3%   0.0%       96.2%   -251.2%    0.00        0.00                     top10_over_70
+     BEAT / SOL    BEAT  20%  2540.4%  9534.2%       0.0%  1906.8%   0.0%       96.1%  -8996.8%    0.62        0.16                                  
+     BEAT / SOL    BEAT  30%  2540.4%  7332.8%       0.0%  1466.6%   0.0%       96.1%  -6355.1%    0.58        0.16                                  
+     BEAT / SOL    BEAT  40%  2540.4%  5324.8%       0.0%  1065.0%   0.0%       96.1%  -3945.5%    0.53        0.16                                  
+     BEAT / SOL    BEAT  20%  2313.7%  9864.8%       0.0%  1973.0%   0.0%      180.6%  -9704.6%    0.63        0.17                                  
+     BEAT / SOL    BEAT  30%  2313.7%  7614.3%       0.0%  1522.9%   0.0%      180.6%  -7004.0%    0.59        0.17                                  
+     BEAT / SOL    BEAT  40%  2313.7%  5536.1%       0.0%  1107.2%   0.0%      180.6%  -4510.2%    0.55        0.17                                  
+
+G0 (term 24h, H = 7 days, K2 = 0.2*P0, $1000): 4 of 14 eligible pools have net APR > 0 at some X = 29%. Rule: >= 20%. PASS
+wrote data/gate-rerun.json
+exit 0
