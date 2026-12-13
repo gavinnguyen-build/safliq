@@ -186,8 +186,8 @@ func main() {
 	m := pricing.Market{P0: 1, TVLUSD: 1e6, Volume24hUSD: 0, Volume6hUSD: 0, QuoteReserveUSD: 1e6}
 	for _, w := range test {
 		b := pricing.AgeBucket(w.AgeHours)
-		if !s.Priced(b) {
-			skipped["bucket not priced"]++
+		if !s.Priced(b) || len(cohort[b]) == 0 {
+			skipped["bucket not priced or no training cohort"]++
 			continue
 		}
 		var own []pricing.Window

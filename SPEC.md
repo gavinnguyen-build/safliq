@@ -273,6 +273,8 @@ Base: `https://pro-api.coingecko.com/api/v3`, header `x-cg-pro-api-key`. The key
 
 **Refresh:** pool data every 60 seconds from cache, token info every 10 minutes, closed candles never. `cmd/scan` logs the number of CoinGecko calls and wall time for a cold scan and a warm refresh.
 
+*Measured 2026-12-13 (300-pool universe, 285 DLMM after the owner check): cold scan on an empty cache 994 CoinGecko calls, 47 RPC calls, 2 min 53 s; warm refresh 66 CoinGecko calls, 2 RPC calls, 20 s. The rate limit (500/min) is never near. The monthly quota is: a 60 s refresh running all day is about 74k calls/day, against the Analyst plan's 500k/month (about 16.7k/day).*
+
 SQLite cache: closed minute candles are stored forever, pool data for 60 seconds, token info for 10 minutes. Rate limiting sits in a single client.
 
 ## 8. Program (starting from Parachute)

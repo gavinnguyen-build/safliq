@@ -230,6 +230,12 @@ func (d *Deps) classify(e *Entry, sample *Sample, o ScanOptions) {
 	}
 	own := v.OwnWindows(d.Params, o.TermHours)
 	coh := pricing.SelectCohort(sample.Windows, ageB)
+	if len(coh) == 0 {
+		// A priced bucket with no windows in the sample is still unpriced:
+		// never fall back to the pool's own history alone.
+		e.Status, e.Reasons = StatusUnavailable, []string{"insufficient unbiased history"}
+		return
+	}
 	for _, x := range o.Xs {
 		q, err := pricing.Price(d.Params, v.Market, pricing.Request{AmountUSD: o.AmountUSD, X: x, TermHours: o.TermHours, HoldDays: o.HoldDays}, own, coh)
 		if err != nil {
