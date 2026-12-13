@@ -99,6 +99,10 @@ Everything lives in the Go package `pricing`. **The same function is used for li
 
 A pool must meet all of: TVL ≥ $50k, 24h volume ≥ $100k, pool age ≥ 6 hours, at least 6 hours of minute candles, and a token that trades around the clock. Tokenized stocks and other assets with market hours are out of scope for cover, since their pools go quiet whenever the market is closed. Pools that fail still appear in the list, labeled "Cover unavailable" with the reason.
 
+- **DLMM only.** CoinGecko's `meteora` DEX id also lists other Meteora pool types. A pool is kept only if its mainnet `lb_pair` account is owned by the DLMM program (`LBUZKhRxPF3XUpBCjp4YzTKgLccjZhTSDM9YuVaPwxo`) and carries the `LbPair` discriminator; other pools are dropped from the list.
+- **Market hours.** A token has market hours when its CoinGecko coin (`/coins/{id}`, from token info `coingecko_coin_id`) lists a category among: Tokenized Stocks, Tokenized ETFs, Tokenized ETPs, Tokenized Commodity ETPs, Tokenized Closed-End Funds, Tokenized Commodities, Tokenized Gold, Tokenized Silver. A token with no `coingecko_coin_id` counts as trading around the clock.
+- **Unbiased history.** An age bucket is priced only when its cohort comes from the survivorship-free sample (6.2). A pool whose age bucket has no such cohort is labeled "Cover unavailable: insufficient unbiased history".
+
 **Hard blocks.** These risks make a token unsellable regardless of its chart price, so a price-based payout cannot fix them. A token that hits any of them gets no cover **and no Add LP button**:
 
 | Block | Source |
@@ -125,7 +129,11 @@ Dead pools in the cohort sample are what price the rug cover, so excluding them 
 Two sets of windows:
 
 - **own:** from the pool itself.
-- **cohort:** from pools in the same age bucket (<1 day, 1–3 days, 3–14 days, >14 days) and TVL bucket (<$100k, $100k–$1M, >$1M), **including dead pools**.
+- **cohort:** from pools in the same age bucket (<1 day, 1–3 days, 3–14 days, >14 days), **including dead pools**. (A TVL bucket was dropped: CoinGecko has no TVL history, so a historical window's TVL is unknown.)
+
+**Survivorship-free sample.** The cohort is never "pools alive today". CoinGecko's `megafilter` drops pools from its list as they age (checked 2026-12-13: about 65 Meteora pools per creation day at 0–5 days old, 1–12 per day at 30–90 days), so the sample comes from the full on-chain list of DLMM `lb_pair` accounts (`getProgramAccounts`, read only, cached to disk), with `pool_created_at` from `/pools/multi`. Sample at least 300 pools created 30–90 days ago, whatever their state today, and use each one's full history from creation.
+
+**Eligibility at window start.** A window counts only if the pool met, at its start `t` and using data before `t` only: pool age ≥ 6 hours, at least 6 hours of minute candles, and trailing 24h volume ≥ $100k. The TVL rule is applied to live quotes only, since historical TVL is not available.
 
 ```
 w     = min(1, n_own / 2000) · 0.5
@@ -135,6 +143,8 @@ fair  = w · fair_own + (1 − w) · fair_cohort
 ### 6.3 Rug surcharge R (per day, additive, capped at 2%)
 
 The fair premium already includes every dead pool in the cohort, so the surcharge only prices token risks that history for this pool's cohort cannot see. Pool age is not a surcharge: it is the cohort bucket.
+
+**Values come from data.** Each flag's R is its uplift on the backtest training split (6.8): the crash-or-dead payout rate of flagged windows minus that of unflagged windows in the same cohort bucket, floored at 0. A flag that cannot be observed historically gets R = 0 and is shown as a warning only. Mint authority and holder concentration are current-state fields with no history; 1h net selling is measured against TVL, which has no history either. The values the table starts from are recorded in `pricing/params.go` with their source.
 
 | Flag | Source | R |
 | --- | --- | --- |
@@ -195,12 +205,14 @@ Checked by the backend before it cosigns in `/api/submit`. If any check fails, t
 
 ### 6.8 Calibration
 
-Command `cmd/backtest`, split by time: the first 70% to fit parameters, the last 30% to test. Results are written as JSON for the web app:
+Command `cmd/backtest`, on the survivorship-free sample (6.2), split by time: windows starting in the first 70% of the sample's time span fit parameters (the rug uplifts of 6.3), windows in the last 30% test them. A test window is priced with the same `pricing.Price` call as a live quote, using only the pool's own windows that were fully labeled before its start and the training-split cohort. Results are written as JSON for the web app:
 
 1. **Reliability:** bucket quotes by predicted probability of a payout and compare with the realized frequency.
 2. **Loss ratio:** total payouts / total premiums, per cohort. Target 0.6 to 0.9.
 3. **Underwriter NAV curve** simulated on the test set.
 4. Number of pools, number of windows, number of dead pools in the sample.
+
+**M2 pass condition (before M3):** loss ratio on the test split within 0.6–0.9 overall, and no age bucket above 1.0. If it fails, take the fallback (6.9). Never tune against the test split.
 
 ### 6.9 Gate G0 (do this first)
 
@@ -209,7 +221,7 @@ Command `cmd/backtest`, split by time: the first 70% to fit parameters, the last
 - **Pass:** at least 20% of eligible pools have a positive net APR after cover at one or more values of X. Continue.
 - **Fail:** try K2 = 0.3 · P0 and T = 12h. If it still fails, switch to the fallback (below).
 
-**First G0 run (Dec 13): failed.** It exposed four defects in this spec, now fixed: (1) "unknown" honeypot treated as a block; (2) inactivity counted as death, which flagged quiet pools and tokenized stocks; (3) a rug surcharge and a proportional floor that double-counted risk already in the cohort history; (4) entry cost annualized over the 1-day cover term instead of the holding period. It also produced a real finding that stays: **41–48% of historical windows on new pools end with a dead pool**, so cover on new pools is correctly expensive and those pools will be labeled "Not worth LPing".
+**First G0 run (Dec 13): failed.** It exposed four defects in this spec, now fixed: (1) "unknown" honeypot treated as a block; (2) inactivity counted as death, which flagged quiet pools and tokenized stocks; (3) a rug surcharge and a proportional floor that double-counted risk already in the cohort history; (4) entry cost annualized over the 1-day cover term instead of the holding period. The rerun (same day, fixed spec) passed: 4 of 14 eligible pools (29%) had positive net APR after cover. Under the 24h-no-trade label, the share of cohort windows ending dead was **15.6% / 9.6% / 11.0% / 0%** for the <1d / 1–3d / 3–14d / >14d buckets. **Caveat (survivorship):** that cohort came from pools CoinGecko still lists, which drops pools as they age, and old pools contributed only their last 7 days; the 0% for >14d is a survivor artefact, not a measured rate. M2 rebuilds the cohort from the full on-chain pool list (6.2).
 
 **One rerun only.** Rerun G0 once with the fixed spec and report the cost breakdown per pool (fair premium, surcharge, margin, entry cost, each as APR). Do not change any constant between seeing the rerun and reporting it. If the rerun fails, take the fallback. No further tuning against G0.
 
@@ -246,17 +258,22 @@ Base: `https://pro-api.coingecko.com/api/v3`, header `x-cg-pro-api-key`. The key
 
 | Used for | Endpoint | Notes |
 | --- | --- | --- |
-| Pool list | `/onchain/networks/solana/trending_pools`, plus `/onchain/pools/megafilter` sorted by pool creation for new pools | `new_pools` returns no Meteora DLMM pools, so new pools come from `megafilter` |
+| Pool list (Explore) | `/onchain/pools/megafilter?networks=solana&dexes=meteora&sort=h24_volume_usd_desc`, up to 300 pools (20 per page), plus `/onchain/networks/solana/trending_pools` for the trending rank | `new_pools` returns no Meteora DLMM pools. Every pool then passes the `lb_pair` owner check (6.1) |
+| Pool data, batched | `/onchain/networks/solana/pools/multi/{addresses}` | Up to 50 addresses per call (Analyst plan), `include_volume_breakdown`, `include_composition` |
+| Token data, batched | `/onchain/networks/solana/tokens/multi/{addresses}` | Up to 50 per call; has `coingecko_coin_id` but not holders, authorities or `is_honeypot` (those are on token info only) |
+| Coin categories (market hours) | `/coins/{id}` with tickers and market data off | Cached 6 hours |
 | Cohort sample, including dead pools | `/onchain/pools/megafilter` | Filter by network, DEX, pool age |
 | Pool info | `/onchain/networks/solana/pools/{pool}` | TVL, volume, age, transactions |
-| Candles | `/onchain/networks/solana/pools/{pool}/ohlcv/{minute\|hour}` | `limit` ≤ 1000, page back with `before_timestamp` |
-| Trades | `/onchain/networks/solana/pools/{pool}/trades` | Last 300 trades; `trading_period` and `cursor` need the Analyst plan |
+| Candles | `/onchain/networks/solana/pools/{pool}/ohlcv/{minute\|hour}` | `limit` ≤ 1000, at most a 6-month range per call, page back with `before_timestamp` (inclusive). Fetched only for eligible pools |
+| Trades | `/onchain/networks/solana/pools/{pool}/trades` | Last 300 trades by default; `trading_period` (1d/7d/30d), `cursor` and `per_page` ≤ 300 need the Analyst plan; `/trades/range` takes `from`/`to` at most 30 days apart |
 | Token info | `/onchain/networks/solana/tokens/{mint}/info` | `mint_authority`, `freeze_authority`, `is_honeypot`, `gt_score`, `holders` |
 | Live price | `/onchain/simple/networks/solana/token_price/{mints}` | For the Position screen and `update_price` |
 
-**Read-only mainnet RPC** (not CoinGecko): the DLMM `lb_pair` account for base fee and bin step, and each mint account for mint authority, freeze authority and Token-2022 extensions. Cache for 10 minutes.
+**Read-only mainnet RPC** (not CoinGecko): the DLMM `lb_pair` account for base fee and bin step, and each mint account for mint authority, freeze authority and Token-2022 extensions, batched with `getMultipleAccounts` (up to 100 accounts per call) and cached for 10 minutes. The cohort's pool list comes from `getProgramAccounts` on the DLMM program, filtered to `lb_pair` accounts (discriminator `memcmp` at offset 0 and `dataSize`) with `dataSlice` length 0 so only pubkeys return; it is cached to disk and fetched once. It needs an RPC with indexed requests (`MAINNET_RPC_URL`); the free PublicNode endpoint refuses it.
 
-SQLite cache: closed minute candles are stored forever, pool info for 30 seconds, token info for 10 minutes. Rate limiting sits in a single client.
+**Refresh:** pool data every 60 seconds from cache, token info every 10 minutes, closed candles never. `cmd/scan` logs the number of CoinGecko calls and wall time for a cold scan and a warm refresh.
+
+SQLite cache: closed minute candles are stored forever, pool data for 60 seconds, token info for 10 minutes. Rate limiting sits in a single client.
 
 ## 8. Program (starting from Parachute)
 
@@ -444,6 +461,8 @@ The points below were written from docs and have not been run:
 - [x] Field names for 1h volume and 1h/24h unique buyers in pool info, and the shape of the liquidity events response. *Checked: `volume_usd.h1`, `transactions.h1.buyers`, `transactions.h24.buyers`; pool info also has `buy_volume_usd`, `sell_volume_usd`, `net_buy_volume_usd` per window. **`liquidity_events` returns HTTP 400 "Liquidity events are not tracked for this network or DEX"** for Meteora on Solana. Resolved in the Dec 13 spec: inflow dropped from the Hot score (6.10).*
 - [x] The path of the onchain token price endpoint. *Checked: `/onchain/simple/networks/solana/token_price/{mints}` returns `data.attributes.token_prices`.*
 - [x] The DLMM `lb_pair` account layout: offsets of the base fee parameters and `bin_step` (read from the IDL). *Checked 2026-12-13 in the IDL of @meteora-ag/dlmm 1.9.14 (bytemuck): discriminator [33,11,49,98,181,101,177,13]; `base_factor` u16 @8, `base_fee_power_factor` u8 @34, `bin_step` u16 @80; base fee = base_factor·bin_step·10·10^power / 1e9 (SDK `getBaseFee`). Read live on 18 mainnet pools: matches Meteora's published base fee on all 18 (0.04% to 3%).*
+- [ ] `getProgramAccounts` on the DLMM program with a discriminator filter and an empty `dataSlice` on the configured RPC, and the `lb_pair` account size.
+- [x] Megafilter coverage over pool age. *Checked 2026-12-13: Meteora pools per creation day returned: 65–69 at 0–5 days, 15–29 at 7–12 days, 1–12 at 15–90 days. A dropped pool still answers `/pools/{addr}` and OHLCV. So megafilter is not a survivorship-free source.*
 - [ ] The DLMM position account layout: offsets of the `lb_pair` and `owner` fields (read from the IDL).
 - [x] The SDK function that returns the per-bin allocation for the Spot strategy. *Checked in @meteora-ag/dlmm 1.9.14 source: `toAmountsBothSideByStrategy(..., StrategyType.Spot)`: USDC equal over [min, active], token over [active+1, max] weighted 1/p (equal USD per bin). Mirrored in `pricing.SpotPosition`.*
 - [ ] Devnet pool-creation presets and which pool-creation function currently works.
