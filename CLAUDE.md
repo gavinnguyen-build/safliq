@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Protected LP. Hackathon build, hard deadline **23:59 UTC 15 Dec 2026**. `SPEC.md` is the source of truth. Read it fully before any change. If code and spec disagree, stop and ask.
+Safliq (protected liquidity on Meteora DLMM). Hackathon build, hard deadline **23:59 UTC 15 Dec 2026**. `SPEC.md` is the source of truth. Read it fully before any change. If code and spec disagree, stop and ask.
 
 ## What this is
 
@@ -10,7 +10,7 @@ One-click LP into Meteora DLMM long-tail pools with capped loss. The loss beyond
 
 The repo starts as a copy of Parachute (liquidation cover): Anchor program, Go keeper/API, Next.js web. We reuse the code only.
 
-- New repo, new program ID, crate renamed to `protected_lp`. Never touch or redeploy the Parachute deployment.
+- New repo, new program ID, crate renamed to `safliq`. Never touch or redeploy the Parachute deployment.
 - Keep: vault, LP shares, deposit/withdraw, collateral lock at purchase, 30% NAV lock cap, platform fee tiers, LiteSVM test harness, Go service skeleton, web shell and wallet wiring.
 - Remove: onchain pricing (reflection principle), touch logic, `expire_cover`, long/short, Pyth reader.
 - Before deleting or rewriting a Parachute module, read it and reuse what fits. Do not rewrite working code for style.
@@ -18,7 +18,7 @@ The repo starts as a copy of Parachute (liquidation cover): Anchor program, Go k
 ## Repo map
 
 ```
-programs/protected_lp/   Anchor program (Rust)
+programs/safliq/         Anchor program (Rust)
 backend/                 Go: coingecko/, pricing/, keeper/, api/, cmd/gate, cmd/backtest
 web/                     Next.js app: Explore, Plan, Positions, Vault, Calibration
 scripts/                 TypeScript: devnet staging (mints, DLMM pools, vault, markets, ALT)
@@ -38,13 +38,14 @@ cd backend && go test ./...                                  # Go tests
 cd backend && set -a && . ./.env && set +a && go run ./cmd/gate   # gate G0 (needs COINGECKO_API_KEY)
 ```
 
-Crate name is `safliq` (the kickoff prompt's instruction; SPEC 8 still says `protected_lp`). Program ID `a7RDWmv8KM4GisHxPc24jpjnZKsneNLUoS9HKAj8gFs`; keypair in `target/deploy/` with a backup in `.keys/` (both gitignored).
+Program ID `a7RDWmv8KM4GisHxPc24jpjnZKsneNLUoS9HKAj8gFs`; keypair in `target/deploy/` with a backup in `.keys/` (both gitignored).
 
 ## Order of work
 
 Follow the milestones in SPEC section 13: M0 fork, M1 data and gate G0, M2 pricing and backtest, M3 program, M4 devnet and transaction, M5 web, M6 submission.
 
 - **G0 is a real gate.** After `cmd/gate` prints its table, stop and report the result. Do not start M3 until the user says go.
+- **G0 gets one rerun** after the Dec 13 spec fixes (SPEC 6.9). Never change a pricing constant to make G0 pass; constants move only on the backtest training split. If the rerun fails, the fallback (Safliq Lens) is the plan.
 - Finish and verify one milestone before starting the next. Report against its "done when" line.
 - When behind, cut in the order of SPEC section 14. Propose the cut, do not decide alone.
 
@@ -53,12 +54,12 @@ Follow the milestones in SPEC section 13: M0 fork, M1 data and gate G0, M2 prici
 1. **Full collateral.** `vault.locked` equals the sum of `coverage` over `Active` covers, and the vault token balance is at least `locked`. No pro-rata payouts anywhere.
 2. **Payout formula** is exactly `coverage * clamp(k1 - price, 0, k1 - k2) / (k1 - k2)`, `u128` intermediate, round down. Same formula in Rust, Go and TypeScript, with shared test vectors.
 3. **One pricing function.** Live quotes and the backtest call the same Go code in `pricing/`. No second implementation, no notebook-only logic.
-4. **Mainnet numbers only.** Every priced or displayed market number comes from the mainnet pool via CoinGecko. The devnet pool price is never used for pricing, settlement or IL.
+4. **Mainnet numbers only.** Every market number (price, volume, TVL, holders, settlement) comes from the mainnet pool via CoinGecko. Pool parameters (base fee, bin step) and mint data (authorities, Token-2022 extensions) come from mainnet accounts over read-only RPC. No other third-party API, Meteora's included. The devnet pool price is never used for pricing, settlement or IL.
 5. **Provenance.** Every number the API returns carries `source` (CoinGecko endpoint path) and `as_of`. The UI shows it.
 6. **No invented data.** No mock prices, no hardcoded sample responses outside test fixtures. If an endpoint fails, surface the error.
 7. **No hand-edited prices, ever.** Fabricated results disqualify the entry. Demo mode replays a recorded window of real CoinGecko candles on the one flagged replay market, only when `DEMO_MODE=true`, with the REPLAY banner showing the source pool and time range.
 8. **Secrets.** The CoinGecko key, oracle key and quoter key live in backend env only. Never in `web/`, never committed. Keep `.env.example` current.
-9. **Devnet only.** No mainnet transactions, no Jupiter. Read-only mainnet RPC calls are allowed only to read mint extensions (SPEC 6.1).
+9. **Devnet only.** No mainnet transactions, no Jupiter. Read-only mainnet RPC calls are allowed only to read mint accounts and DLMM `lb_pair` accounts (SPEC section 3).
 10. **Hard blocks are absolute.** A blocked token never gets a quote, a cover or an Add LP transaction. The backend re-checks before cosigning.
 11. **Hot is ranking only.** The heat score (SPEC 6.10) drives the Hot filter tab and its sort order. It never changes a premium, an eligibility check or a block, and cards carry no Hot badge.
 

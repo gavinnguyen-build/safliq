@@ -1,4 +1,4 @@
-# Protected LP: build spec
+# Safliq: build spec
 
 Submission deadline: 23:59 UTC, Dec 15, 2026 · Track: Trading & Financial Markets, Long Tail hackathon (CoinGecko)
 
@@ -31,17 +31,18 @@ Three roles:
 
 ## 3. Data principles
 
-1. **Every pricing number comes from the mainnet pool via CoinGecko**: entry price, volatility, return distribution, rug flags, settlement price, volume, APR.
-2. **Devnet is only for funds and transactions**: tUSDC, test tokens, team-created DLMM pools, the vault. A devnet pool's price is set to the mainnet price at creation and is not synced afterwards.
-3. Position value and IL on screen are computed with the model in section 5 using the mainnet price, so they match the payout. The README states this.
-4. Every number in the UI shows its source: CoinGecko endpoint and fetch time.
+1. **Every market number comes from the mainnet pool via CoinGecko**: entry price, volatility, return distribution, holder data, settlement price, volume, TVL.
+2. **Pool and mint parameters come from mainnet accounts over read-only Solana RPC**: the DLMM pool's base fee and bin step (its `lb_pair` account), and each token's mint and freeze authority and Token-2022 extensions (its mint account). CoinGecko does not return the pool fee, and its authority fields are null for some tokens. No other third-party API (including Meteora's) is used for any number.
+3. **Devnet is only for funds and transactions**: tUSDC, test tokens, team-created DLMM pools, the vault. A devnet pool's price is set to the mainnet price at creation and is not synced afterwards.
+4. Position value and IL on screen are computed with the model in section 5 using the mainnet price, so they match the payout. The README states this.
+5. Every number in the UI shows its source: CoinGecko endpoint or RPC account, and fetch time.
 
 ## 4. User flow
 
 1. **Explore.** A grid of about 30 Meteora DLMM pools on Solana mainnet (trending and new). Each card shows a 24h price sparkline, what $1,000 earns per day after cover at X = 30%, and risk flags. Filter tabs: All, Protectable, Not worth LPing, Blocked, and Hot (fire icon, section 6.10), with search on the same row. Pools with negative net APR are labeled "Not worth LPing". The 3 to 5 pools that have a devnet replica show an "Add LP" button.
-2. **Plan.** The user enters a USDC amount, drags X, and picks a term (24h; 10 minutes in demo mode only). The app shows the range, bin count, expected LP fees, loss if the token drops 20/40/60% (with and without cover), K1, K2, maximum payout C, premium, app fee, entry cost (6.6), and net APR after cover. Blocked tokens (6.1) show the reason instead of a plan.
+2. **Plan.** The user enters a USDC amount, drags X, and picks a holding period H (1, 7 or 30 days, default 7). Cover is bought 24h at a time (10 minutes in demo mode only). The app shows the range, bin count, expected LP fees, loss if the token drops 20/40/60% (with and without cover), K1, K2, maximum payout C, premium, app fee, entry cost (6.6), and net APR after cover. Blocked tokens (6.1) show the reason instead of a plan.
 3. **Add LP, one signature.** One v0 transaction: swap part of the tUSDC into the token through the DLMM pool, open the position, `buy_cover`.
-4. **Position.** Fees earned, model value, mainnet price against K1 and K2, time remaining, risk alerts (REST polling every 30 seconds).
+4. **Position.** Fees earned, model value, mainnet price against K1 and K2, time remaining, risk alerts (REST polling every 30 seconds). A **Renew cover** button buys the next 24h at a fresh quote with one signature; an unrenewed position simply runs uncovered after expiry.
 5. **Withdraw.** Close the position and swap back to tUSDC. Withdrawing before expiry voids the cover at settlement; the UI must warn before signing.
 6. **Settlement.** The keeper posts the settlement price and calls `settle_cover`. The payout goes straight to the user's wallet, with no claim step.
 7. **Vault.** Underwriters deposit and withdraw tUSDC. Health panel: NAV, locked, free, premiums collected, payouts made, share price.
@@ -80,14 +81,15 @@ Payout(P) = C · clamp((K1 − P) / (K1 − K2), 0, 1)
 
 ### 5.4 Dead-pool rule
 
-A pool is **dead at expiry** if either holds:
+A pool is **dead at expiry** when its TVL at expiry is below 10% of the highest TVL the keeper recorded for that pool in the 24 hours before expiry (the keeper snapshots TVL of every enabled market every 5 minutes).
 
-- Fewer than 3 of the last 15 one-minute candles have non-zero volume (fetched with `include_empty_intervals=true`).
-- Pool TVL at expiry is below 10% of the highest TVL the keeper recorded for that pool in the 24 hours before expiry (the keeper snapshots TVL of every enabled market every 5 minutes).
+Inactivity alone never makes a pool dead: quiet but healthy pools go minutes without a trade. If the pool has no trade in the 15 minutes before expiry and is not dead, `P_settle` is the close of its last traded candle.
 
-If the pool is dead, `P_settle = 0` and the cover pays the full `C`. This is the rug cover: a pulled or abandoned pool pays out even when the last traded price still looks high.
+If the pool is dead, `P_settle = 0` and the cover pays the full `C`. This is the rug cover: a pulled pool pays out even when the last traded price still looks high.
 
-The keeper records the evidence for every dead-pool settlement (candle counts, peak TVL and TVL at expiry, endpoint paths, timestamps) and the API exposes it next to the cover.
+The keeper records the evidence for every dead-pool settlement (peak TVL, TVL at expiry, snapshot times, endpoint paths) and the API exposes it next to the cover.
+
+**Historical label (backtest only).** CoinGecko has no TVL history, so a historical window counts as ending dead when the pool has **no trade at all in the 24 hours after the window ends**. Looking ahead is allowed in the backtest because the label is only used to price past windows. A pool that is merely quiet still trades within a day; a rugged pool does not.
 
 ## 6. Pricing
 
@@ -95,14 +97,14 @@ Everything lives in the Go package `pricing`. **The same function is used for li
 
 ### 6.1 Eligibility for cover
 
-A pool must meet all of: TVL ≥ $50k, 24h volume ≥ $100k, pool age ≥ 6 hours, at least 6 hours of minute candles. Pools that fail still appear in the list, labeled "Cover unavailable" with the reason.
+A pool must meet all of: TVL ≥ $50k, 24h volume ≥ $100k, pool age ≥ 6 hours, at least 6 hours of minute candles, and a token that trades around the clock. Tokenized stocks and other assets with market hours are out of scope for cover, since their pools go quiet whenever the market is closed. Pools that fail still appear in the list, labeled "Cover unavailable" with the reason.
 
 **Hard blocks.** These risks make a token unsellable regardless of its chart price, so a price-based payout cannot fix them. A token that hits any of them gets no cover **and no Add LP button**:
 
 | Block | Source |
 | --- | --- |
-| `freeze_authority` open or null | token info |
-| `is_honeypot` is "yes" or "unknown" | token info |
+| Freeze authority set | mint account read over Solana RPC (mainnet, read only) |
+| `is_honeypot` is "yes" | token info. CoinGecko returns "unknown" for every Solana token checked, so "unknown" is **not** a block; the mint-account checks in this table cover the Solana sell-blocking mechanisms |
 | Token-2022 transfer fee extension present | mint account read over Solana RPC (mainnet, read only) |
 | Token-2022 transfer hook present | mint account read over Solana RPC (mainnet, read only) |
 
@@ -113,12 +115,12 @@ Blocked tokens stay in the list labeled "Blocked" with the reason and source.
 For term T, take historical windows starting at `t` (15-minute step):
 
 ```
-r_w   = 0                               if the window ends dead (5.4 rule applied to historical candles)
+r_w   = 0                               if the window ends dead (historical label, 5.4)
 r_w   = TWAP15(t + T) / TWAP15(t)       otherwise
 fair  = mean_w [ Payout(P0 · r_w) ]
 ```
 
-Historical windows use the candle-count part of the dead-pool rule only, since historical TVL is not available per minute. Dead pools in the cohort sample are what price the rug cover, so excluding them would underprice it.
+Dead pools in the cohort sample are what price the rug cover, so excluding them would underprice it. Pool age is already priced here through the cohort buckets.
 
 Two sets of windows:
 
@@ -130,27 +132,29 @@ w     = min(1, n_own / 2000) · 0.5
 fair  = w · fair_own + (1 − w) · fair_cohort
 ```
 
-### 6.3 Rug surcharge R (per day, additive, capped at 10%)
+### 6.3 Rug surcharge R (per day, additive, capped at 2%)
+
+The fair premium already includes every dead pool in the cohort, so the surcharge only prices token risks that history for this pool's cohort cannot see. Pool age is not a surcharge: it is the cohort bucket.
 
 | Flag | Source | R |
 | --- | --- | --- |
-| `mint_authority` still open | token info | +1% |
-| Top 10 wallets > 50% (> 70%) | token info `holders.distribution_percentage.top_10` | +1% (+2%) |
-| Pool < 24h old (< 72h) | pool info `pool_created_at` | +2% (+1%) |
-| `gt_score` < 30 | token info | +1% |
-| 1h net selling > 5% of TVL | trades | +1% |
+| Mint authority still set | mint account (RPC) | +0.5% |
+| Top 10 wallets > 50% (> 70%) | token info `holders.distribution_percentage.top_10` | +0.5% (+1%) |
+| 1h net selling > 5% of TVL | trades | +0.5% |
 
-A null field counts as the flag being on. R scales with `T / 24h`.
+A null holder field counts as the flag being on. R scales with `T / 24h`.
 
 ### 6.4 Premium
 
 ```
-premium = max( (fair + R · C) · (1 + m),  0.003 · C )      m = 0.20
+premium = max( (fair + R · C) · (1 + m),  $0.10 )      m = 0.20
 ```
 
 The app fee is a cut of the premium, using Parachute's existing per-wallet tiers (10% / 7.5% / 5% by cumulative cover bought). The rest goes to the vault.
 
-The constants in 6.2 to 6.4 are starting values. Retune them after the backtest and record them in `pricing/params.go`.
+The floor only covers the transaction cost of writing a cover; it is a fixed amount, not a share of C.
+
+The constants in 6.2 to 6.4 are starting values. Retune them only on the training split of the backtest (6.8), never against the G0 result, and record them in `pricing/params.go`.
 
 ### 6.5 APR
 
@@ -160,8 +164,10 @@ decay     = clamp(vol_h / mean hourly volume over 24h, 0.25, 1)
 in_range  = share of time the price stayed inside the range, averaged over historical windows
 fee_T     = vol_h · decay · T_hours · fee_rate · V0 / (TVL + V0) · in_range
 fee_APR   = fee_T / V0 · 365 / T_days
-net_APR_after_cover = fee_APR − premium / V0 · 365 / T_days
+net_APR_after_cover = fee_APR − premium / V0 · 365 / T_days − entry_cost / V0 · 365 / H_days
 ```
+
+`H` is the **holding period**: how long the user plans to keep the LP position. Cover is bought for one day at a time (`T` = 24h) and renewed daily from the Positions screen with one signature, but the swap in and out happens once per position, so entry cost is spread over `H`, not over `T`. The Plan screen offers H = 1, 7 or 30 days, default 7, and every APR on Explore assumes H = 7 days.
 
 The "headline APR" is shown alongside for comparison: `volume_24h · fee_rate / TVL · 365`.
 
@@ -176,7 +182,7 @@ impact_out    = expected token value at exit / (reserve_quote_usd + exit value)
 entry_cost    = swap_amount · (fee_rate + impact_in) + exit_value · (fee_rate + impact_out)
 ```
 
-`reserve_quote_usd` is the quote-side reserve of the **mainnet** pool from pool info. The devnet pool is never used for this, because its depth is set by the team. `net_APR_after_cover` subtracts `entry_cost / V0 · 365 / T_days`.
+`reserve_quote_usd` is the quote-side reserve of the **mainnet** pool from pool info. The devnet pool is never used for this, because its depth is set by the team. `fee_rate` is the pool's base fee from its `lb_pair` account. `net_APR_after_cover` subtracts `entry_cost / V0 · 365 / H_days` (6.5).
 
 ### 6.7 Entry protection
 
@@ -201,7 +207,13 @@ Command `cmd/backtest`, split by time: the first 70% to fit parameters, the last
 `cmd/gate`: fetch about 30 trending and new pools and print a table of fee APR, premium, and net APR after cover at X = 20/30/40%.
 
 - **Pass:** at least 20% of eligible pools have a positive net APR after cover at one or more values of X. Continue.
-- **Fail:** try K2 = 0.3 · P0 and T = 12h. If it still fails, switch to the fallback: drop the program, keep the pricing and the one-click LP.
+- **Fail:** try K2 = 0.3 · P0 and T = 12h. If it still fails, switch to the fallback (below).
+
+**First G0 run (Dec 13): failed.** It exposed four defects in this spec, now fixed: (1) "unknown" honeypot treated as a block; (2) inactivity counted as death, which flagged quiet pools and tokenized stocks; (3) a rug surcharge and a proportional floor that double-counted risk already in the cohort history; (4) entry cost annualized over the 1-day cover term instead of the holding period. It also produced a real finding that stays: **41–48% of historical windows on new pools end with a dead pool**, so cover on new pools is correctly expensive and those pools will be labeled "Not worth LPing".
+
+**One rerun only.** Rerun G0 once with the fixed spec and report the cost breakdown per pool (fair premium, surcharge, margin, entry cost, each as APR). Do not change any constant between seeing the rerun and reporting it. If the rerun fails, take the fallback. No further tuning against G0.
+
+**Fallback: Safliq Lens.** Drop the vault, the cover and the program. Keep Explore, pricing, Calibration and the one-click LP on devnet. The premium becomes the **expected crash cost** of the position, shown as "Crash-adjusted APR" = fee APR − fair (no margin, no surcharge floor) − entry cost. Every screen still shows risk-adjusted numbers from CoinGecko data; nothing is insured. Spec sections 8, 11 (vault parts) and 12 drop out.
 
 ### 6.10 Hot pools
 
@@ -213,14 +225,13 @@ A heat score (0–100) finds pools where LP fees are accelerating right now. It 
 | Fee yield now | `volume_h1 · fee_rate / TVL` | pool info |
 | Buyer momentum | `unique_buyers_h1 / (unique_buyers_h24 / 24)` | pool info |
 | Net buy pressure | `(buy_volume − sell_volume) / volume`, last hour | trades |
-| Liquidity inflow | net USD added in the last hour / TVL | pool liquidity events |
 | Trending | rank in the trending list, 0 if absent | trending pools |
 
 ```
 heat = 100 · Σ_k w_k · pct_rank_k
 ```
 
-`pct_rank_k` is the pool's percentile on signal k among all pools in the current list. Starting weights: acceleration 0.30, fee yield 0.25, buyers 0.15, net buy 0.10, inflow 0.10, trending 0.10. A pool is **Hot** when `heat ≥ 70` and its volume acceleration is at least 2.
+`pct_rank_k` is the pool's percentile on signal k among all pools in the current list. Starting weights: acceleration 0.35, fee yield 0.30, buyers 0.15, net buy 0.10, trending 0.10. (Liquidity inflow was dropped: the liquidity events endpoint returns 400 for these pools.) A pool is **Hot** when `heat ≥ 70` and its volume acceleration is at least 2.
 
 Rules:
 
@@ -235,20 +246,21 @@ Base: `https://pro-api.coingecko.com/api/v3`, header `x-cg-pro-api-key`. The key
 
 | Used for | Endpoint | Notes |
 | --- | --- | --- |
-| Pool list | `/onchain/networks/solana/trending_pools`, `/onchain/networks/solana/new_pools` | Filter to the Meteora DLMM DEX |
+| Pool list | `/onchain/networks/solana/trending_pools`, plus `/onchain/pools/megafilter` sorted by pool creation for new pools | `new_pools` returns no Meteora DLMM pools, so new pools come from `megafilter` |
 | Cohort sample, including dead pools | `/onchain/pools/megafilter` | Filter by network, DEX, pool age |
 | Pool info | `/onchain/networks/solana/pools/{pool}` | TVL, volume, age, transactions |
 | Candles | `/onchain/networks/solana/pools/{pool}/ohlcv/{minute\|hour}` | `limit` ≤ 1000, page back with `before_timestamp` |
 | Trades | `/onchain/networks/solana/pools/{pool}/trades` | Last 300 trades; `trading_period` and `cursor` need the Analyst plan |
 | Token info | `/onchain/networks/solana/tokens/{mint}/info` | `mint_authority`, `freeze_authority`, `is_honeypot`, `gt_score`, `holders` |
-| Liquidity inflow (Hot score) | `/onchain/networks/solana/pools/{pool}/liquidity_events` | Add and remove events with USD values |
 | Live price | `/onchain/simple/networks/solana/token_price/{mints}` | For the Position screen and `update_price` |
+
+**Read-only mainnet RPC** (not CoinGecko): the DLMM `lb_pair` account for base fee and bin step, and each mint account for mint authority, freeze authority and Token-2022 extensions. Cache for 10 minutes.
 
 SQLite cache: closed minute candles are stored forever, pool info for 30 seconds, token info for 10 minutes. Rate limiting sits in a single client.
 
 ## 8. Program (starting from Parachute)
 
-Copy `programs/parachute` into the new repo, rename the crate to `protected_lp`, and **generate a new program ID**. Do not share a deployment with Parachute.
+Copy `programs/parachute` into the new repo, rename the crate to `safliq`, and **generate a new program ID**. Do not share a deployment with Parachute.
 
 ### 8.1 Keep
 
@@ -424,13 +436,14 @@ Real mainnet funds, Jupiter, WebSocket, automatic range rebalancing, multi-posit
 
 The points below were written from docs and have not been run:
 
-- [x] The CoinGecko DEX id for Meteora DLMM, and the name of the pool fee field. *Checked 2026-12-12: DEX id is `meteora` (its pools resolve in Meteora's DLMM API; `meteora-dlmm-pro` is a different product). Fee field is `pool_fee_percentage`, but it is **null for every Meteora pool checked (60/60)**. DIFFERS FROM SPEC: no fee rate from CoinGecko.*
-- [x] `include_empty_intervals=true` on pool OHLCV returns zero-volume candles as expected. *Checked: it fills zero-volume bars between trades only, not after the last trade (a pool silent for 3h returned 1 bar). The dead-pool rule therefore counts missing minutes as zero volume. Also: `before_timestamp` is inclusive.*
+- [x] The CoinGecko DEX id for Meteora DLMM, and the name of the pool fee field. *Checked 2026-12-12: DEX id is `meteora` (its pools resolve in Meteora's DLMM API; `meteora-dlmm-pro` is a different product). Fee field is `pool_fee_percentage`, but it is **null for every Meteora pool checked (60/60)**. Resolved in the Dec 13 spec: base fee comes from the `lb_pair` account over RPC (section 3).*
+- [x] `include_empty_intervals=true` on pool OHLCV returns zero-volume candles as expected. *Checked: it fills zero-volume bars between trades only, not after the last trade (a pool silent for 3h returned 1 bar). Also: `before_timestamp` is inclusive.*
 - [x] Reading Token-2022 extensions (transfer fee, transfer hook) from the mainnet mint over a public RPC, read only. *Checked on api.mainnet-beta: byte 165 = account type, TLV from 166; PYUSD shows types 1 (TransferFeeConfig) and 14 (TransferHook).*
 - [x] The exact values `is_honeypot` takes for Solana tokens ("yes", "no", "unknown", booleans). *Checked: a string; "unknown" seen live. `mint_authority` and `freeze_authority` are also the strings "yes"/"no", not addresses.*
 - [x] The `megafilter` filter parameters (pool age, DEX). *Checked: `networks=solana&dexes=meteora&pool_created_hour_min/max&sort=pool_created_at_desc|h24_volume_usd_desc&reserve_in_usd_min&h24_volume_usd_min&page` all work.*
-- [x] Field names for 1h volume and 1h/24h unique buyers in pool info, and the shape of the liquidity events response. *Checked: `volume_usd.h1`, `transactions.h1.buyers`, `transactions.h24.buyers`; pool info also has `buy_volume_usd`, `sell_volume_usd`, `net_buy_volume_usd` per window. **`liquidity_events` returns HTTP 400 "Liquidity events are not tracked for this network or DEX"** for Meteora on Solana. DIFFERS FROM SPEC 6.10.*
+- [x] Field names for 1h volume and 1h/24h unique buyers in pool info, and the shape of the liquidity events response. *Checked: `volume_usd.h1`, `transactions.h1.buyers`, `transactions.h24.buyers`; pool info also has `buy_volume_usd`, `sell_volume_usd`, `net_buy_volume_usd` per window. **`liquidity_events` returns HTTP 400 "Liquidity events are not tracked for this network or DEX"** for Meteora on Solana. Resolved in the Dec 13 spec: inflow dropped from the Hot score (6.10).*
 - [x] The path of the onchain token price endpoint. *Checked: `/onchain/simple/networks/solana/token_price/{mints}` returns `data.attributes.token_prices`.*
+- [ ] The DLMM `lb_pair` account layout: offsets of the base fee parameters and `bin_step` (read from the IDL).
 - [ ] The DLMM position account layout: offsets of the `lb_pair` and `owner` fields (read from the IDL).
 - [x] The SDK function that returns the per-bin allocation for the Spot strategy. *Checked in @meteora-ag/dlmm 1.9.14 source: `toAmountsBothSideByStrategy(..., StrategyType.Spot)`: USDC equal over [min, active], token over [active+1, max] weighted 1/p (equal USD per bin). Mirrored in `pricing.SpotPosition`.*
 - [ ] Devnet pool-creation presets and which pool-creation function currently works.
