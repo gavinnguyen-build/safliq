@@ -1,0 +1,51 @@
+sample: getProgramAccounts failed (rpc getProgramAccounts: HTTP 403: {"jsonrpc":"2.0","error":{"code":-32602,"message":"(redacted)"},"id":1}
+); using the Meteora pool list for addresses
+sample: 138910 lb_pair accounts on-chain (list fetched 2026-12-13T03:46:37Z)
+sample: pool index has 138910 entries, 0 addresses to look up (0 calls)
+sample: 2139 pools to process (pools created 30-90 days ago, any current state, full history from creation)
+sample: 2069 pools kept, 52380 windows, 70 left out for market hours
+sample ready in 8m59s (CoinGecko calls 2678, cache hits 0, RPC calls 216)
+
+sample: pools created 30-90 days ago, any current state, full history from creation
+  plus every pool created 2026-11-20 to 2026-12-11 (full address list): 1539 pools
+  address list 138910, known to CoinGecko 138894, sampled 2139, kept 2069, left out for market hours 70, fetch errors 0
+  ever eligible 221 (Core token 19), state windows 52839
+  age <1d    pools  190  windows(6h)  12554  dead  22.2%
+  age 1-3d   pools  195  windows(6h)  10399  dead   5.7%
+  age 3-14d  pools   48  windows(6h)  13083  dead   2.6%
+  age >14d   pools   15  windows(6h)  16703  dead   0.3%
+
+split: fit on outcomes known before 2026-12-06T00:00:00Z (41908 windows); test on windows starting 2026-12-06 to 2026-12-13
+volatility terciles (std of 1-minute log returns, 24h): 0.00245 / 0.02750
+
+Loss ratio of the proportional cover at c = 30%, before subsidy (payouts / premiums), test Dec 6-13:
+         tier  tenor  sold windows  pools  LR sold  LR all  paid  paused  not priced  mean k  floor               by age bucket (sold)                       verdict
+  Established     1h          1797      4    0.683   0.700   880    2.4%           0    0.89     0%                   >14d 0.68 (1797)                          PASS
+  Established     6h          1757      4    0.506   0.504   812    2.5%           0    0.98     0%                   >14d 0.51 (1757)                          PASS
+  Established    12h          1719      4    0.357   0.364   731    2.5%           0    0.99     0%                   >14d 0.36 (1719)                          PASS
+     Emerging     1h          3102     16   10.424  10.295  1346    0.3%           0    0.90     0%                 3-14d 10.42 (3102)  FAIL: loss ratio 10.42 > 0.9
+     Emerging     6h          3045     16    5.906   5.862  1481    0.2%           0    0.97     0%                  3-14d 5.91 (3045)   FAIL: loss ratio 5.91 > 0.9
+          New     1h          2681     42    1.031   0.904  1359   19.2%           0    0.89     0%  <1d 0.85 (1351), 1-3d 1.45 (1330)   FAIL: loss ratio 1.03 > 0.9
+
+Reliability by decile of predicted mean loss (predicted -> realized, mean loss share of V0):
+  Established 1h  0.0041->0.0022  0.0060->0.0086  0.0073->0.0092  0.0076->0.0033  0.0079->0.0100  0.0083->0.0067  0.0086->0.0032  0.0091->0.0017  0.0111->0.0094  0.0128->0.0134
+  Established 6h  0.0077->0.0070  0.0105->0.0065  0.0123->0.0054  0.0129->0.0025  0.0135->0.0033  0.0244->0.0334  0.0261->0.0185  0.0277->0.0190  0.0471->0.0157  0.0525->0.0311
+  Established 12h 0.0101->0.0152  0.0136->0.0107  0.0158->0.0028  0.0162->0.0041  0.0169->0.0058  0.0379->0.0291  0.0416->0.0193  0.0436->0.0103  0.0765->0.0183  0.0841->0.0370
+  Emerging    1h  0.0008->0.0017  0.0009->0.0370  0.0009->0.1106  0.0009->0.0816  0.0010->0.0527  0.0010->0.0335  0.0019->0.0018  0.0025->0.0113  0.0054->0.0021  0.0242->0.1624
+  Emerging    6h  0.0034->0.0860  0.0035->0.0734  0.0036->0.0989  0.0037->0.1159  0.0038->0.0900  0.0039->0.0025  0.0047->0.0150  0.0054->0.0067  0.0123->0.0172  0.0596->0.2313
+  New         1h  0.0306->0.2465  0.0662->0.3208  0.0749->0.0830  0.0900->0.0595  0.1349->0.4932  0.1457->0.0940  0.1860->0.1171  0.2463->0.3913  0.2645->0.0492  0.2910->0.0407
+
+Cover tenor per tier (longest passing tenor, falling to the next shorter one on failure):
+  Core        no cover
+  Established 12h
+  Emerging    no cover
+  New         no cover
+
+State cells (training windows per cell, by tenor; merge below 300):
+  1h  0/*/*:10399 0/0/*:801 0/0/0:442 0/0/1:359 0/1/*:802 0/1/0:587 0/1/1:215 0/2/*:8796 0/2/0:7853 0/2/1:943 1/*/*:7713 1/0/*:1489 1/0/0:1004 1/0/1:485 1/1/*:2532 1/1/0:2043 1/1/1:489 1/2/*:3692 1/2/0:3182 1/2/1:510 2/*/*:9256 2/0/*:2521 2/0/0:1746 2/0/1:775 2/1/*:5706 2/1/0:3919 2/1/1:1787 2/2/*:1029 2/2/0:709 2/2/1:320 3/*/*:14540 3/0/*:9158 3/0/0:6562 3/0/1:2596 3/1/*:4929 3/1/0:3385 3/1/1:1544 3/2/*:453 3/2/0:346 3/2/1:107
+  6h  0/*/*:10257 0/0/*:776 0/0/0:421 0/0/1:355 0/1/*:782 0/1/0:579 0/1/1:203 0/2/*:8699 0/2/0:7797 0/2/1:902 1/*/*:7604 1/0/*:1382 1/0/0:952 1/0/1:430 1/1/*:2530 1/1/0:2043 1/1/1:487 1/2/*:3692 1/2/0:3182 1/2/1:510 2/*/*:9138 2/0/*:2481 2/0/0:1740 2/0/1:741 2/1/*:5648 2/1/0:3896 2/1/1:1752 2/2/*:1009 2/2/0:708 2/2/1:301 3/*/*:14500 3/0/*:9118 3/0/0:6538 3/0/1:2580 3/1/*:4929 3/1/0:3385 3/1/1:1544 3/2/*:453 3/2/0:346 3/2/1:107
+  12h  0/*/*:10029 0/0/*:643 0/0/0:346 0/0/1:297 0/1/*:771 0/1/0:579 0/1/1:192 0/2/*:8615 0/2/0:7733 0/2/1:882 1/*/*:7543 1/0/*:1345 1/0/0:927 1/0/1:418 1/1/*:2506 1/1/0:2028 1/1/1:478 1/2/*:3692 1/2/0:3182 1/2/1:510 2/*/*:9018 2/0/*:2419 2/0/0:1718 2/0/1:701 2/1/*:5614 2/1/0:3872 2/1/1:1742 2/2/*:985 2/2/0:704 2/2/1:281 3/*/*:14449 3/0/*:9067 3/0/0:6495 3/0/1:2572 3/1/*:4929 3/1/0:3385 3/1/1:1544 3/2/*:453 3/2/0:346 3/2/1:107
+  24h  0/*/*:9766 0/0/*:458 0/0/0:240 0/0/1:218 0/1/*:744 0/1/0:557 0/1/1:187 0/2/*:8564 0/2/0:7682 0/2/1:882 1/*/*:7190 1/0/*:1193 1/0/0:801 1/0/1:392 1/1/*:2361 1/1/0:1902 1/1/1:459 1/2/*:3636 1/2/0:3126 1/2/1:510 2/*/*:8849 2/0/*:2356 2/0/0:1670 2/0/1:686 2/1/*:5556 2/1/0:3834 2/1/1:1722 2/2/*:937 2/2/0:667 2/2/1:270 3/*/*:14293 3/0/*:8997 3/0/0:6438 3/0/1:2559 3/1/*:4843 3/1/0:3306 3/1/1:1537 3/2/*:453 3/2/0:346 3/2/1:107
+
+wrote data/calibration_v2.json
+exit 0
