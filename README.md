@@ -199,6 +199,8 @@ The program, keeper and web code started from the same team's earlier project, *
 | ![Explore](docs/screenshots/explore.png) | ![Plan](docs/screenshots/plan.png) |
 | **Predict** | **Calibration** |
 | ![Predict](docs/screenshots/predict.png) | ![Calibration](docs/screenshots/calibration.png) |
+| **Positions (replay cover paid)** | **Vault** |
+| ![Positions](docs/screenshots/positions.png) | ![Vault](docs/screenshots/vault.png) |
 
 ---
 

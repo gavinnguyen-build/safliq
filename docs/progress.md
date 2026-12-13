@@ -31,3 +31,9 @@ One entry per step (what shipped, what was cut, test results, links).
   - Round ranges now come from a reference pool that is actually trading (JUP's deepest pool had been silent for 50 minutes).
   - Recent empty minutes are no longer cached as "no trade".
 - **Cut**: nothing yet. The minimal router (`/api/route`) exists, but Plan uses the clicked pool.
+- **Added** (15:10 UTC):
+  - Positions now has Withdraw (close + swap back + 0.15% fee, with a warning before it voids an active cover) and Renew cover (withdraw, then a fresh Plan; see decisions.md).
+  - Tested in Chrome on localnet. Cover #2, bought through the UI on the replay market, paid $11.73 on $90 coverage: entry $0.0001704, settlement TWAP $0.0001400. Renew closed its position, swapped back (fee $0.23) and opened Plan.
+- **Blocked**:
+  - Devnet deploy: the deployer `HbPy…FtEE` has 0 SOL, and `solana airdrop` is rate-limited. About 8 SOL from faucet.solana.com is needed; then follow `docs/DEPLOY.md`.
+  - Hosting: no Vercel or Fly credential on this machine. The Dockerfile is built and tested.
