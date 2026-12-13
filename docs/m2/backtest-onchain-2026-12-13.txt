@@ -1,0 +1,32 @@
+sample: getProgramAccounts failed (rpc getProgramAccounts: HTTP 403: {"jsonrpc":"2.0","error":{"code":-32602,"message":"(redacted)"},"id":1}
+); using the Meteora pool list for addresses
+sample: 138910 lb_pair accounts on-chain (list fetched 2026-12-13T03:46:37Z)
+sample: pool index has 0 entries, 138910 addresses to look up (2779 calls)
+sample: 600 pools to process (pools created 30-90 days ago, any current state, full history from creation)
+sample: 589 pools kept, 29282 windows, 11 left out for market hours
+sample ready in 47m54s (CoinGecko calls 4435, cache hits 30, RPC calls 62)
+
+sample (onchain): pools created 30-90 days ago, any current state, full history from creation
+  lb_pair accounts on-chain 138910, known to CoinGecko 138894, created in range 7820, sampled 600
+  pools kept 589 (ever eligible 78, with fetch errors 0), left out for market hours 11, tokens without CoinGecko data 0
+  age <1d   pools   63  windows   4377  dead  33.6%  priced
+  age 1-3d  pools   62  windows   3039  dead   5.7%  priced
+  age 3-14d pools   18  windows   5865  dead   3.9%  priced
+  age >14d  pools   13  windows  16001  dead   0.4%  priced
+
+split at 2026-11-15T13:16:30Z: training 23255 windows (labels known before the split), test 5377 windows
+rug surcharge: mint authority, top-10 holders and 1h net selling (vs TVL) cannot be observed historically; R = 0 for each, shown as warnings (params.go)
+
+Loss ratio on the test split (payouts / premiums):
+    X  overall  <1d  1-3d  3-14d          >14d  windows  paid
+  20%    1.664    -     -      -  1.664 (5377)     5377   250
+  30%    1.873    -     -      -  1.873 (5377)     5377   200
+  40%    1.948    -     -      -  1.948 (5377)     5377   126
+
+Reliability at X = 30% (predicted payout probability vs realized frequency):
+  [0.00, 0.02)  n=  4281  predicted 0.014  realized 0.000
+  [0.02, 0.05)  n=  1096  predicted 0.033  realized 0.182
+
+M2 condition (loss ratio 0.6-0.9 overall and no age bucket > 1.0, at X = 20/30/40%): FAIL
+wrote data/calibration.json
+exit 0
