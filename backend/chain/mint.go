@@ -5,13 +5,9 @@
 package chain
 
 import (
-	"bytes"
 	"context"
-	"encoding/base64"
 	"encoding/binary"
-	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"sync"
 	"time"
@@ -168,58 +164,11 @@ func (c *Client) account(ctx context.Context, addr string) (solana.PublicKey, []
 	if _, err := solana.PublicKeyFromBase58(addr); err != nil {
 		return solana.PublicKey{}, nil, err
 	}
-	body, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "getAccountInfo",
-		"params": []any{addr, map[string]string{"encoding": "base64", "commitment": "confirmed"}}})
-	var resp *http.Response
-	var err error
-	for attempt := 0; attempt < 3; attempt++ {
-		req, rerr := http.NewRequestWithContext(ctx, http.MethodPost, c.url, bytes.NewReader(body))
-		if rerr != nil {
-			return solana.PublicKey{}, nil, rerr
-		}
-		req.Header.Set("content-type", "application/json")
-		resp, err = c.http.Do(req)
-		if err == nil && resp.StatusCode == http.StatusTooManyRequests {
-			resp.Body.Close()
-			err = fmt.Errorf("HTTP 429")
-			time.Sleep(time.Duration(attempt+1) * 2 * time.Second)
-			continue
-		}
-		break
+	var res struct {
+		Value *rawAccount `json:"value"`
 	}
-	if err != nil {
+	if err := c.rpc(ctx, "getAccountInfo", []any{addr, map[string]string{"encoding": "base64", "commitment": "confirmed"}}, &res); err != nil {
 		return solana.PublicKey{}, nil, err
 	}
-	defer resp.Body.Close()
-	raw, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode != http.StatusOK {
-		return solana.PublicKey{}, nil, fmt.Errorf("HTTP %d: %.200s", resp.StatusCode, raw)
-	}
-	var out struct {
-		Result *struct {
-			Value *struct {
-				Owner string   `json:"owner"`
-				Data  []string `json:"data"`
-			} `json:"value"`
-		} `json:"result"`
-		Error *struct {
-			Code    int    `json:"code"`
-			Message string `json:"message"`
-		} `json:"error"`
-	}
-	if err := json.Unmarshal(raw, &out); err != nil {
-		return solana.PublicKey{}, nil, err
-	}
-	if out.Error != nil {
-		return solana.PublicKey{}, nil, fmt.Errorf("rpc error %d: %s", out.Error.Code, out.Error.Message)
-	}
-	if out.Result == nil || out.Result.Value == nil || len(out.Result.Value.Data) == 0 {
-		return solana.PublicKey{}, nil, fmt.Errorf("account not found")
-	}
-	owner, err := solana.PublicKeyFromBase58(out.Result.Value.Owner)
-	if err != nil {
-		return solana.PublicKey{}, nil, err
-	}
-	data, err := base64.StdEncoding.DecodeString(out.Result.Value.Data[0])
-	return owner, data, err
+	return decode(res.Value)
 }

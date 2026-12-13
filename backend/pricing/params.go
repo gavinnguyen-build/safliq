@@ -24,11 +24,13 @@ type Params struct {
 	OwnMaxWeight     float64 // spec: 0.5
 
 	// Rug surcharge (SPEC 6.3), per day, additive, capped. Pool age is not
-	// a surcharge: the cohort age bucket prices it.
-	RugMintAuthority float64 // spec: +0.5% when the mint authority is still set (mint account)
-	RugTop10Over50   float64 // spec: +0.5%
-	RugTop10Over70   float64 // spec: +1% (replaces the +0.5%)
-	RugNetSelling    float64 // spec: +0.5% when 1h net selling > 5% of TVL
+	// a surcharge: the cohort age bucket prices it. Each R is the flag's
+	// measured uplift on the backtest training split; a flag that cannot be
+	// observed historically gets R = 0 and stays on the quote as a warning.
+	RugMintAuthority float64 // 0: unobservable historically (mint account is current state only; M2 rule). Spec starting value was +0.5%
+	RugTop10Over50   float64 // 0: unobservable historically (holders are current state only). Spec starting value +0.5%
+	RugTop10Over70   float64 // 0: unobservable historically (holders are current state only). Spec starting value +1%
+	RugNetSelling    float64 // 0: unobservable historically (threshold is 5% of TVL; CoinGecko has no TVL history). Spec starting value +0.5%
 	RugNetSellFrac   float64 // spec: 5% of TVL
 	RugCapPerDay     float64 // spec: capped at 2% per day
 
@@ -44,11 +46,10 @@ type Params struct {
 	DecayMax float64
 
 	// Eligibility (SPEC 6.1).
-	MinTVLUSD        float64 // spec: TVL >= $50k
-	MinVolume24hUSD  float64 // spec: 24h volume >= $100k
-	MinAgeHours      float64 // spec: pool age >= 6 hours
-	MinCandleHours   float64 // spec: at least 6 hours of minute candles
-	CohortMinWindows int     // interpretation: below this, the cohort merges TVL buckets (see cohort.go)
+	MinTVLUSD       float64 // spec: TVL >= $50k
+	MinVolume24hUSD float64 // spec: 24h volume >= $100k
+	MinAgeHours     float64 // spec: pool age >= 6 hours
+	MinCandleHours  float64 // spec: at least 6 hours of minute candles
 }
 
 func Defaults() Params {
@@ -65,10 +66,10 @@ func Defaults() Params {
 		OwnFullWindows:   2000,
 		OwnMaxWeight:     0.5,
 
-		RugMintAuthority: 0.005,
-		RugTop10Over50:   0.005,
-		RugTop10Over70:   0.01,
-		RugNetSelling:    0.005,
+		RugMintAuthority: 0,
+		RugTop10Over50:   0,
+		RugTop10Over70:   0,
+		RugNetSelling:    0,
 		RugNetSellFrac:   0.05,
 		RugCapPerDay:     0.02,
 
@@ -80,10 +81,9 @@ func Defaults() Params {
 		DecayMin: 0.25,
 		DecayMax: 1,
 
-		MinTVLUSD:        50_000,
-		MinVolume24hUSD:  100_000,
-		MinAgeHours:      6,
-		MinCandleHours:   6,
-		CohortMinWindows: 200,
+		MinTVLUSD:       50_000,
+		MinVolume24hUSD: 100_000,
+		MinAgeHours:     6,
+		MinCandleHours:  6,
 	}
 }

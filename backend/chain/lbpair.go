@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"time"
 
@@ -82,12 +83,17 @@ func (c *Client) LbPair(ctx context.Context, pool string) (LbPair, error) {
 	return r, nil
 }
 
+// ErrNotDLMM marks an account that is not a DLMM LbPair.
+var ErrNotDLMM = errors.New("not a DLMM lb_pair account")
+
+func IsNotDLMM(err error) bool { return errors.Is(err, ErrNotDLMM) }
+
 func ParseLbPair(owner solana.PublicKey, data []byte) (LbPair, error) {
 	if !owner.Equals(DLMMProgram) {
-		return LbPair{}, fmt.Errorf("owner %s is not the DLMM program", owner)
+		return LbPair{}, fmt.Errorf("%w: owner %s is not the DLMM program", ErrNotDLMM, owner)
 	}
 	if len(data) < lbPairMinLen || !bytes.Equal(data[:8], lbPairDiscriminator) {
-		return LbPair{}, fmt.Errorf("not an LbPair account")
+		return LbPair{}, fmt.Errorf("%w: wrong size or discriminator", ErrNotDLMM)
 	}
 	r := LbPair{
 		BaseFactor:         binary.LittleEndian.Uint16(data[offBaseFactor:]),

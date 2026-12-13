@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/time/rate"
@@ -25,7 +26,7 @@ const DefaultBaseURL = "https://pro-api.coingecko.com/api/v3"
 
 // Cache lifetimes from SPEC 7.
 const (
-	TTLPoolInfo  = 30 * time.Second
+	TTLPoolInfo  = 60 * time.Second // SPEC 7: pool data refreshed every 60s from cache
 	TTLTokenInfo = 10 * time.Minute
 	TTLCoin      = 6 * time.Hour    // coin categories change rarely
 	TTLList      = 60 * time.Second // trending, new pools and megafilter pages
@@ -56,6 +57,8 @@ type Client struct {
 	key     string
 	http    *http.Client
 	limiter *rate.Limiter
+	calls   atomic.Int64 // requests sent to CoinGecko (cache misses, retries included)
+	hits    atomic.Int64 // answered from the SQLite cache
 	cache   *Cache
 	now     func() time.Time
 	// candleLag is how long after a minute closes before it is trusted.
@@ -116,6 +119,9 @@ func (c *Client) Close() error { return c.cache.Close() }
 // share the same SQLite file.
 func (c *Client) Cache() *Cache { return c.cache }
 
+// Stats returns the CoinGecko requests sent and the cache hits so far.
+func (c *Client) Stats() (calls, hits int64) { return c.calls.Load(), c.hits.Load() }
+
 // get fetches path?query, answering from the cache when an entry younger
 // than ttl exists. ttl < 0 means "never cache".
 func (c *Client) get(ctx context.Context, path string, q url.Values, ttl time.Duration) ([]byte, Provenance, error) {
@@ -127,6 +133,7 @@ func (c *Client) get(ctx context.Context, path string, q url.Values, ttl time.Du
 		if body, asOf, ok, err := c.cache.GetResponse(src, ttl, c.now()); err != nil {
 			return nil, Provenance{}, err
 		} else if ok {
+			c.hits.Add(1)
 			return body, Provenance{Source: src, AsOf: asOf}, nil
 		}
 	}
@@ -153,6 +160,7 @@ func (c *Client) fetch(ctx context.Context, src string) ([]byte, time.Time, erro
 			return nil, time.Time{}, err
 		}
 		req.Header.Set("x-cg-pro-api-key", c.key)
+		c.calls.Add(1)
 		req.Header.Set("accept", "application/json")
 		resp, err := c.http.Do(req)
 		if err != nil {

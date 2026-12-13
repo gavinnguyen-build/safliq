@@ -90,6 +90,33 @@ func (c *Client) Pool(ctx context.Context, addr string) (Pool, error) {
 	return doc.Data.pool(prov), nil
 }
 
+// MaxMultiPools is the address limit of /pools/multi (CoinGecko docs,
+// Analyst plan and above).
+const MaxMultiPools = 50
+
+// PoolsMulti fetches many pools through /onchain/networks/solana/pools/multi,
+// 50 addresses per call, with volume breakdown and composition, cached 60s.
+// Pools CoinGecko does not return are simply absent from the result.
+func (c *Client) PoolsMulti(ctx context.Context, addrs []string) (map[string]Pool, error) {
+	out := map[string]Pool{}
+	for i := 0; i < len(addrs); i += MaxMultiPools {
+		chunk := addrs[i:min(i+MaxMultiPools, len(addrs))]
+		body, prov, err := c.get(ctx, "/onchain/networks/"+Network+"/pools/multi/"+strings.Join(chunk, ","),
+			url.Values{"include_volume_breakdown": {"true"}, "include_composition": {"true"}}, TTLPoolInfo)
+		if err != nil {
+			return nil, err
+		}
+		ps, err := c.decodePools(body, prov)
+		if err != nil {
+			return nil, err
+		}
+		for _, p := range ps {
+			out[p.Address] = p
+		}
+	}
+	return out, nil
+}
+
 // TokenInfo is /onchain/networks/solana/tokens/{mint}/info, cached 10 minutes.
 func (c *Client) TokenInfo(ctx context.Context, mint string) (TokenInfo, error) {
 	return c.tokenInfo(ctx, mint, TTLTokenInfo)
@@ -334,4 +361,36 @@ func (c *Client) Coin(ctx context.Context, id string) (Coin, error) {
 	}
 	co.Prov = prov
 	return co, nil
+}
+
+// TokenData is the part of /tokens/multi the market-hours rule reads.
+type TokenData struct {
+	Address string  `json:"address"`
+	Symbol  string  `json:"symbol"`
+	CoinID  *string `json:"coingecko_coin_id"`
+}
+
+// TokensMulti fetches /onchain/networks/solana/tokens/multi, 50 per call,
+// cached 10 minutes. Tokens CoinGecko does not return are absent.
+func (c *Client) TokensMulti(ctx context.Context, mints []string) (map[string]TokenData, error) {
+	out := map[string]TokenData{}
+	for i := 0; i < len(mints); i += MaxMultiPools {
+		chunk := mints[i:min(i+MaxMultiPools, len(mints))]
+		body, prov, err := c.get(ctx, "/onchain/networks/"+Network+"/tokens/multi/"+strings.Join(chunk, ","), nil, TTLTokenInfo)
+		if err != nil {
+			return nil, err
+		}
+		var doc struct {
+			Data []struct {
+				Attributes TokenData `json:"attributes"`
+			} `json:"data"`
+		}
+		if err := json.Unmarshal(body, &doc); err != nil {
+			return nil, fmt.Errorf("%s: decode: %w", prov.Source, err)
+		}
+		for _, d := range doc.Data {
+			out[d.Attributes.Address] = d.Attributes
+		}
+	}
+	return out, nil
 }

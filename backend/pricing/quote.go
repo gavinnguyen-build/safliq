@@ -5,36 +5,23 @@ import (
 	"math"
 )
 
-// CohortWindow is a window from another pool, with that pool's TVL bucket.
-// TVLBucket is -1 when the pool's TVL is now too low to place it (dead or
-// drained pools): such windows count in every TVL bucket. This is our
-// reading of SPEC 6.2, which asks for TVL buckets "including dead pools"
-// but historical per-window TVL is not available.
+// CohortWindow is a window from another pool in the cohort sample.
 type CohortWindow struct {
 	Window
-	Pool      string `json:"pool"`
-	TVLBucket int    `json:"tvl_bucket"`
+	Pool string `json:"pool"`
 }
 
 // SelectCohort returns the windows in the quoted pool's age bucket (age at
-// window start) and TVL bucket. If fewer than minWindows match, the TVL
-// bucket is dropped and only the age bucket is used. rule says which.
-func SelectCohort(all []CohortWindow, ageB, tvlB, minWindows int) (ws []Window, rule string) {
-	for _, c := range all {
-		if AgeBucket(c.AgeHours) == ageB && (c.TVLBucket == tvlB || c.TVLBucket == -1) {
-			ws = append(ws, c.Window)
-		}
-	}
-	if len(ws) >= minWindows {
-		return ws, "age+tvl"
-	}
-	ws = ws[:0]
+// window start). SPEC 6.2: cohort buckets are by age only, since historical
+// TVL is not available.
+func SelectCohort(all []CohortWindow, ageB int) []Window {
+	var ws []Window
 	for _, c := range all {
 		if AgeBucket(c.AgeHours) == ageB {
 			ws = append(ws, c.Window)
 		}
 	}
-	return ws, "age"
+	return ws
 }
 
 // Market is what the quote needs about the mainnet pool and its token at
@@ -126,27 +113,27 @@ func Price(p Params, m Market, r Request, own, cohort []Window) (Quote, error) {
 
 	// Fair premium (SPEC 6.2).
 	q.NOwn, q.NCohort = len(own), len(cohort)
-	var probN, deadN, allN int
-	mean := func(ws []Window) float64 {
+	// stats returns mean payout, payout probability and dead share of a set.
+	stats := func(ws []Window) (fair, prob, dead float64) {
 		if len(ws) == 0 {
-			return 0
+			return 0, 0, 0
 		}
-		var s float64
 		for _, w := range ws {
 			pay := cov.Payout(m.P0 * w.Ratio) // dead windows have Ratio 0
-			s += pay
-			allN++
+			fair += pay
 			if pay > 0 {
-				probN++
+				prob++
 			}
 			if w.Dead {
-				deadN++
+				dead++
 			}
 		}
-		return s / float64(len(ws))
+		n := float64(len(ws))
+		return fair / n, prob / n, dead / n
 	}
-	q.FairOwn = mean(own)
-	q.FairCohort = mean(cohort)
+	var pOwn, pCoh, dOwn, dCoh float64
+	q.FairOwn, pOwn, dOwn = stats(own)
+	q.FairCohort, pCoh, dCoh = stats(cohort)
 	q.OwnWeight = math.Min(1, float64(len(own))/p.OwnFullWindows) * p.OwnMaxWeight
 	switch {
 	case len(cohort) == 0 && len(own) == 0:
@@ -157,11 +144,11 @@ func Price(p Params, m Market, r Request, own, cohort []Window) (Quote, error) {
 		q.OwnWeight = 1
 		q.RugFlags = append(q.RugFlags, "no_cohort_windows")
 	}
-	q.Fair = q.OwnWeight*q.FairOwn + (1-q.OwnWeight)*q.FairCohort
-	if allN > 0 {
-		q.PayoutProb = float64(probN) / float64(allN)
-		q.DeadShare = float64(deadN) / float64(allN)
-	}
+	w := q.OwnWeight
+	q.Fair = w*q.FairOwn + (1-w)*q.FairCohort
+	// Predicted payout probability and dead share, weighted like the fair premium.
+	q.PayoutProb = w*pOwn + (1-w)*pCoh
+	q.DeadShare = w*dOwn + (1-w)*dCoh
 
 	// Rug surcharge (SPEC 6.3).
 	flags, perDay := RugSurcharge(p, m)

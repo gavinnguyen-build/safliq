@@ -34,7 +34,8 @@ func main() {
 	amount := flag.Float64("amount", 1000, "LP amount in USD")
 	hold := flag.Float64("hold", 7, "holding period H in days (SPEC 6.5; Explore assumes 7)")
 	out := flag.String("out", "data/gate.json", "JSON output")
-	cohortFile := flag.String("cohort", "", "cohort cache file (default data/cohort_<term>h_v2.json)")
+	cohortFile := flag.String("cohort", "", "sample cache file (default data/sample_<mode>_<term>h.json)")
+	mode := flag.String("sample", "onchain", "cohort sample: onchain (needs MAINNET_RPC_URL with getProgramAccounts) or young")
 	flag.Parse()
 
 	ctx := context.Background()
@@ -99,11 +100,12 @@ func main() {
 
 	cf := *cohortFile
 	if cf == "" {
-		cf = filepath.Join("data", fmt.Sprintf("cohort_%gh_v2.json", *term))
+		cf = filepath.Join("data", fmt.Sprintf("sample_%s_%gh.json", *mode, *term))
 	}
-	co := market.DefaultCohortOptions()
+	co := market.DefaultSampleOptions()
+	co.Mode = *mode
 	co.Log = func(f string, a ...any) { fmt.Printf(f+"\n", a...) }
-	cohort, err := d.LoadOrBuildCohort(ctx, cf, *term, 6*time.Hour, co)
+	cohort, err := d.LoadOrBuildSample(ctx, cf, *term, 12*time.Hour, co)
 	if err != nil {
 		log.Fatalf("cohort: %v", err)
 	}
@@ -125,7 +127,7 @@ func main() {
 		byAge[pricing.AgeBucket(w.AgeHours)] = a
 	}
 	fmt.Printf("cohort: %d pools scanned, %d kept, %d left out (market hours), %d with dead windows, %d windows (%d dead)\n",
-		cohort.Scanned, len(cohort.Pools), len(cohort.Excluded), deadPools, len(cohort.Windows), deadW)
+		cohort.Sampled, len(cohort.Pools), len(cohort.Excluded), deadPools, len(cohort.Windows), deadW)
 	for b, name := range []string{"<1d", "1-3d", "3-14d", ">14d"} {
 		a := byAge[b]
 		share := 0.0
@@ -150,6 +152,10 @@ func main() {
 	var rows []row
 	for _, p := range list {
 		v := d.Build(ctx, p)
+		if v.NotDLMM {
+			fmt.Printf("dropped %s %s: lb_pair account is not a DLMM pool (SPEC 6.1)\n", p.Address, p.Name)
+			continue
+		}
 		r := row{Pool: p.Address, Name: p.Name, Token: v.Symbol, AgeH: v.AgeHours, TVL: p.ReserveUSD.V, Vol24: p.VolumeUSD.H24.V,
 			Quotes: map[string]*pricing.Quote{}, Errors: map[string]string{}}
 		switch {
@@ -171,9 +177,14 @@ func main() {
 		}
 		if r.Status == "Eligible" {
 			own := v.OwnWindows(params, *term)
-			ageB, tvlB := pricing.AgeBucket(v.AgeHours), pricing.TVLBucket(v.Market.TVLUSD)
-			coh, rule := pricing.SelectCohort(cohort.Windows, ageB, tvlB, params.CohortMinWindows)
-			r.NOwn, r.NCohort, r.CohortRule = len(own), len(coh), rule
+			ageB := pricing.AgeBucket(v.AgeHours)
+			coh := pricing.SelectCohort(cohort.Windows, ageB)
+			r.NOwn, r.NCohort, r.CohortRule = len(own), len(coh), "age"
+			if !cohort.Priced(ageB) {
+				r.Status, r.Reason = "Cover unavailable", "insufficient unbiased history"
+				rows = append(rows, r)
+				continue
+			}
 			for _, x := range xs {
 				q, err := pricing.Price(params, v.Market, pricing.Request{AmountUSD: *amount, X: x, TermHours: *term, HoldDays: *hold}, own, coh)
 				key := fmt.Sprintf("%.0f", x*100)

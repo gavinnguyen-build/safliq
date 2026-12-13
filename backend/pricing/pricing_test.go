@@ -227,7 +227,10 @@ func TestPremiumAndAPRVectors(t *testing.T) {
 	near(t, "margin_apr", q.MarginAPR, a.MarginAPR)
 	near(t, "fair+rug+margin = premium", q.FairAPR+q.RugAPR+q.MarginAPR+q.FloorAPR, q.PremiumAPR)
 
-	// Risky token: every rug flag on.
+	// Risky token: every rug flag on. The vectors check the surcharge
+	// formula with the spec's starting rates, not the defaults (which are 0
+	// for flags unobservable historically, M2).
+	p.RugMintAuthority, p.RugTop10Over50, p.RugTop10Over70, p.RugNetSelling = 0.005, 0.005, 0.01, 0.005
 	m.MintAuthority, m.Top10Pct = true, nil
 	nb := pr.Risky.NetBuy1h
 	m.NetBuy1hUSD = &nb

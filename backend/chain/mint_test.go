@@ -87,3 +87,14 @@ func TestParseLbPair(t *testing.T) {
 		t.Fatal("wrong discriminator accepted")
 	}
 }
+
+func TestBase58(t *testing.T) {
+	// Cross-check with solana-go's encoder on a 32-byte key.
+	k := solana.MustPublicKeyFromBase58("LBUZKhRxPF3XUpBCjp4YzTKgLccjZhTSDM9YuVaPwxo")
+	if got := base58(k[:]); got != k.String() {
+		t.Fatalf("base58 %s != %s", got, k.String())
+	}
+	if base58([]byte{0, 0, 1}) != "112" {
+		t.Fatal("leading zeros")
+	}
+}

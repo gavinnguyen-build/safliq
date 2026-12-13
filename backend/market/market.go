@@ -63,8 +63,9 @@ type View struct {
 	Token      *coingecko.TokenInfo
 	Mint       *chain.Mint
 	Pair       *chain.LbPair
-	MarketHrs  string // market-hours coin category, "" if none (SPEC 6.1)
-	Series     pricing.Series
+	MarketHrs  string         // market-hours coin category, "" if none (SPEC 6.1)
+	NotDLMM    bool           // lb_pair account is not a DLMM LbPair: drop from the list
+	Series     pricing.Series `json:"-"`
 	SeriesProv coingecko.Provenance
 	CandleHrs  float64
 	AgeHours   float64
@@ -135,8 +136,13 @@ func (d *Deps) Build(ctx context.Context, p coingecko.Pool) *View {
 		}
 	}
 
-	// Pool parameters from the mainnet lb_pair account (SPEC 3.2).
+	// Pool parameters from the mainnet lb_pair account (SPEC 3.2). A pool
+	// whose account is not a DLMM LbPair is not a DLMM pool (SPEC 6.1).
 	if lp, err := d.Chain.LbPair(ctx, p.Address); err != nil {
+		if chain.IsNotDLMM(err) {
+			v.NotDLMM = true
+			return v
+		}
 		fail("lb_pair", err)
 	} else {
 		v.Pair = &lp
@@ -144,7 +150,7 @@ func (d *Deps) Build(ctx context.Context, p coingecko.Pool) *View {
 		v.Numbers["bin_step"] = Sourced{Value: float64(lp.BinStep), Source: lp.Source, AsOf: lp.AsOf}
 	}
 
-	// Pool info: the single-pool endpoint has the quote-side reserve.
+	// Pool info: the single-pool and multi endpoints carry the quote-side reserve.
 	info := p
 	if !p.QuoteTokenLiquidityUSD.Valid {
 		if full, err := d.CG.Pool(ctx, p.Address); err != nil {
@@ -153,6 +159,24 @@ func (d *Deps) Build(ctx context.Context, p coingecko.Pool) *View {
 			info = full
 			v.Pool = full
 		}
+	}
+	tvl, vol24, vol6 := info.ReserveUSD, info.VolumeUSD.H24, info.VolumeUSD.H6
+	for k, n := range map[string]coingecko.Num{"tvl_usd": tvl, "volume_24h_usd": vol24, "volume_6h_usd": vol6, "quote_reserve_usd": info.QuoteTokenLiquidityUSD} {
+		if !n.Valid {
+			fail(k, fmt.Errorf("null in %s", info.Prov.Source))
+			continue
+		}
+		put(k, n.V, info.Prov)
+	}
+	put("volume_1h_usd", info.VolumeUSD.H1.V, info.Prov)
+	put("age_hours", v.AgeHours, info.Prov)
+	pp := d.Params
+
+	// Cheap eligibility first: candles are fetched only for pools that can
+	// still be eligible (SPEC 7).
+	if pre := pricing.Ineligible(pp, tvl.V, vol24.V, v.AgeHours, math.Inf(1), v.MarketHrs); len(pre) > 0 {
+		v.Ineligible = pre
+		return v
 	}
 
 	// Own minute candles.
@@ -175,23 +199,12 @@ func (d *Deps) Build(ctx context.Context, p coingecko.Pool) *View {
 	}
 
 	// P0: 15-minute TWAP ending at the last trusted minute.
-	pp := d.Params
 	end := v.Series.End() + 60
 	p0, ok := v.Series.TWAP(end, pp.TWAPMinutes)
 	if !ok {
 		fail("twap", fmt.Errorf("no 15-minute TWAP at %d", end))
 	}
 	put("p0_twap15", p0, prov)
-
-	tvl, vol24, vol6 := info.ReserveUSD, info.VolumeUSD.H24, info.VolumeUSD.H6
-	for k, n := range map[string]coingecko.Num{"tvl_usd": tvl, "volume_24h_usd": vol24, "volume_6h_usd": vol6, "quote_reserve_usd": info.QuoteTokenLiquidityUSD} {
-		if !n.Valid {
-			fail(k, fmt.Errorf("null in %s", info.Prov.Source))
-			continue
-		}
-		put(k, n.V, info.Prov)
-	}
-	put("age_hours", v.AgeHours, info.Prov)
 
 	m := pricing.Market{P0: p0, TVLUSD: tvl.V, Volume24hUSD: vol24.V, Volume6hUSD: vol6.V,
 		QuoteReserveUSD: info.QuoteTokenLiquidityUSD.V}
@@ -210,6 +223,7 @@ func (d *Deps) Build(ctx context.Context, p coingecko.Pool) *View {
 		if v.Token.Holders != nil && v.Token.Holders.Distribution.Top10.Valid {
 			x := v.Token.Holders.Distribution.Top10.V
 			m.Top10Pct = &x
+			put("top10_pct", x, v.Token.Prov)
 		}
 	}
 	v.Market = m
