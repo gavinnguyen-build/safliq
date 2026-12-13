@@ -624,7 +624,9 @@ func (s *Server) positions(w http.ResponseWriter, r *http.Request) {
 	}
 	var mints []string
 	for _, m := range s.V3.Dep.Markets {
-		mints = append(mints, m.MainnetMint)
+		if !m.Replay {
+			mints = append(mints, m.MainnetMint)
+		}
 	}
 	px, prov, perr := s.Deps.CG.TokenPrices(r.Context(), mints)
 	var out []map[string]any
@@ -634,11 +636,26 @@ func (s *Server) positions(w http.ResponseWriter, r *http.Request) {
 		}
 		dm, _ := s.V3.devnetByMarket(c.Market.String())
 		row := map[string]any{"cover": c, "market": dm, "settlement": k.Settlement(c.Market.String(), c.ExpiryTS)}
-		if c.Status == onchain.StatusActive && perr == nil && px[dm.MainnetMint] > 0 {
-			price := uint64(math.Round(px[dm.MainnetMint] * onchain.PriceScale))
+		spot, src, at := px[dm.MainnetMint], prov.Source, prov.AsOf
+		if perr != nil {
+			spot = 0
+		}
+		if rp := s.V3.Replay; dm.Replay {
+			// The replay market's live price is the replayed 15-minute TWAP.
+			spot = 0
+			if rp != nil {
+				if ser, err := rp.Series(time.Now().Unix()); err == nil {
+					if p, ok := ser.TWAP(ser.End()+60, s.Deps.Params.TWAPMinutes); ok {
+						spot, src, at = p, "REPLAY "+rp.Prov.Source, time.Now().UTC()
+					}
+				}
+			}
+		}
+		if c.Status == onchain.StatusActive && spot > 0 {
+			price := uint64(math.Round(spot * onchain.PriceScale))
 			if pay, err := pricing.ProportionalPayout(c.Coverage, c.EntryPrice, price, pricing.Curve(c.Curve)); err == nil {
-				row["current_payout_usdc"] = Num{float64(pay) / 1e6, prov.Source, prov.AsOf}
-				row["current_price_usd"] = Num{px[dm.MainnetMint], prov.Source, prov.AsOf}
+				row["current_payout_usdc"] = Num{float64(pay) / 1e6, src, at}
+				row["current_price_usd"] = Num{spot, src, at}
 			}
 		}
 		out = append(out, row)

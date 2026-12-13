@@ -91,6 +91,7 @@ export function PlanPage({ pool }: { pool: string }) {
   const capped = !!(cov && ev?.coverage_cap_usd && cov.coverage > ev.coverage_cap_usd);
   const costShare = pl ? ((cov?.premium ?? 0) + pl.entry_cost) / pl.v0_usd : 0;
   const tierInfo = ev?.tier ? app.cfg?.tenor_by_tier[ev.tier] : undefined;
+  const isReplay = ev?.status === "Replay demo";
 
   const add = async () => {
     if (!plan?.devnet_market || !app.cfg?.deployment || !wallet.publicKey || !wallet.signTransaction) return;
@@ -186,9 +187,13 @@ export function PlanPage({ pool }: { pool: string }) {
                 <table className="sf-table"><tbody>
                   <tr><th>LP range<small>Spot · {pl.bins} bins</small></th><td className="r">${fmtPx(pl.range_lower)} … ${fmtPx(pl.range_upper)}</td></tr>
                   <tr><th>Value V0<small>Half swapped: {fmtUsd(pl.swap_usd)}</small></th><td className="r">{fmtUsd(pl.v0_usd)}</td></tr>
+                  {isReplay ? (
+                    <tr><th>Fees and entry cost<small>pool TVL and reserves at the replayed time are not in OHLCV</small></th><td className="r muted">not estimated</td></tr>
+                  ) : (<>
                   <tr><th>Expected fees per tenor<small title={prov(n.volume_24h_usd)}>pool volume · in range {fmtPct(pl.in_range, 0)} historically</small></th><td className="r good">{fmtUsd(pl.expected_fees_per_tenor)}</td></tr>
                   <tr><th>Fee APR<small>after the bin-share decay</small></th><td className="r good">{fmtPct(pl.fee_apr, 0)}</td></tr>
                   <tr><th>Entry and exit cost<small>pool fee both legs + Safliq 0.15% on the swap</small></th><td className="r warn">{fmtUsd(pl.entry_cost)}</td></tr>
+                  </>)}
                   <tr><th>Slippage limit<small>min out enforced on the swap</small></th><td className="r">1.0%</td></tr>
                 </tbody></table>
               </section>
@@ -235,18 +240,26 @@ export function PlanPage({ pool }: { pool: string }) {
                   <input type="range" min={1} max={30} step={1} value={cPct} onChange={(e) => setCPct(Number(e.target.value))} aria-label="Coverage share" />
                   <div className="sf-row"><span>Tenor</span><b>{ev?.tenor}</b></div>
                   {ev?.coverage_cap_usd ? (
-                    <div className="sf-row"><span>Max coverage</span><b>${ev.coverage_cap_usd} per market{tierInfo?.test_pools ? ` (validated on ${tierInfo.test_pools} test pools)` : ""}</b></div>
+                    <div className="sf-row"><span>Max coverage</span><b>${ev.coverage_cap_usd} per market{isReplay ? " (replay demo)" : tierInfo?.test_pools ? ` (validated on ${tierInfo.test_pools} test pools)` : ""}</b></div>
                   ) : null}
                 </>
               )}
               {!coverAvail && ev && <span className="hint warn" style={{ fontSize: 12 }}>{ev.cover_paused ? "Cover paused: " + ev.cover_paused : `No cover for this pool (${ev.tier ?? ev.status}). LP only.`}</span>}
               {capped && <span className="hint bad" style={{ fontSize: 12 }}>{plan?.cover_error}</span>}
             </div>
+            {isReplay ? (
+            <div className="sf-big">
+              <span className="l">Premium for the 10-minute replay cover</span>
+              <span className="v">{cov ? fmtUsd(cov.premium) : "—"}</span>
+              <span className="l">Pays {fmtPct(cov?.c ?? 0, 0)} of your loss below P0 at expiry. Priced with the 1h model; fees are not estimated in the replay.</span>
+            </div>
+            ) : (
             <div className="sf-big">
               <span className="l">Net APR after cover</span>
               <span className="v" style={{ color: pl && pl.net_apr_after_cover > 0 ? "#F2F0FA" : "#FF9EAD" }}>{pl ? fmtPct(pl.net_apr_after_cover, 0) : "—"}</span>
               {pl && <span className="l">{fmtUsd(pl.earn_per_day_usd)} per day on {fmtUsd(amount, 0)} · {ev?.status}</span>}
             </div>
+            )}
             <div>
               <div className="sf-row">
                 <span>{loading ? "Quoting…" : `Quote ${Math.max(0, 60 - age)}s`}</span>

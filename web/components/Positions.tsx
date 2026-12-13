@@ -49,7 +49,7 @@ export function Positions() {
               <div className="sf-card-top">
                 <div>
                   <div className="sf-name">{r.market?.mirrors ?? "?"} <i>· cover #{c.ID}</i></div>
-                  <div className="sf-sub">c = {(c.CBps / 100).toFixed(0)}% · {c.TenorSecs / 3600}h · entry ${fmtPx(entry)}</div>
+                  <div className="sf-sub">c = {(c.CBps / 100).toFixed(0)}% · {c.TenorSecs < 3600 ? `${c.TenorSecs / 60} min` : `${c.TenorSecs / 3600}h`} · entry ${fmtPx(entry)}</div>
                 </div>
                 <span className={"sf-pill " + (c.Status === 0 ? "ok" : c.Status === 1 ? "ok" : "na")}>{st}</span>
               </div>

@@ -15,3 +15,19 @@ One entry per step (what shipped, what was cut, test results, links).
 - Result applied automatically: **Core 24h** (LR 0.60, 7 pools → $100 coverage cap per market), **Established no cover** (LR 0.94 at 12h, LP stays open), **Emerging 6h** (LR 0.47, 16 pools), **New 1h** (LR 0.89, 42 pools). Recorded in `pricing/params.go` (`ValidatedTenor`) and SPEC 6.8.
 - Deviation logged: CoinGecko token OHLCV for SOL follows a fake MONERO/SOL pool with no history before Dec 9, so the token price comes from reference pools chosen by `RefPools` (decisions.md).
 - Tests: `go test ./...` pass.
+
+## 2026-12-13 — Step 2 (program, staging, keeper) and Step 3 (API, web): done on a local validator; devnet deploy waits for SOL
+
+- **Program v3**: Predict (rounds, bets, 80/20 split, refund, void), proportional cover with the 16-point curve, tier tenor caps, the replay tenor on the replay market only, rake kept apart from principal, 10% fee to the treasury. `cargo test -p safliq`: 3 unit and 6 LiteSVM tests pass.
+- **Staging** (`scripts/stage.ts`): ran in full on `solana-test-validator`, with the DLMM program cloned from devnet and Safliq loaded. It created 5 markets (tSOL, tJUP, tcbBTC for Predict; tTWO Emerging; tcNFTs replay), the vault (50k tUSDC), the lookup table (40 addresses) and BOT funding. Devnet itself is blocked: the deployer has 0 SOL and the RPC faucet is closed (see decisions.md). Commands are in `docs/DEPLOY.md`.
+- **SPEC 13 "done when" on localnet**:
+  - One Add LP with cover. `scripts/e2e.ts` ran: swap, then a 1,038-byte v0 tx with fee + position + buy_cover, co-signed in `/api/submit`. The same flow ran in Chrome through the wallet adapter (puppeteer).
+  - Rounds settled. The keeper settled the 14:30 UTC rounds: JUP Settled (BOT winner owed $9, rake $1 to the vault); SOL and cbBTC No winner, refunded.
+  - A cover settled. The replay cover paid **$5.18 on $90 coverage**. Entry 0.0001704, settlement 15-min TWAP 0.0001548 from the recorded candles. The payout matches `web/lib/payout.ts` to the micro-USDC.
+- **API**: `/api/config`, `/api/plan`, `/api/submit`, `/api/rounds`, `/api/positions`, `/api/vault`, `/api/route`, `/api/calibration` (v3) and `/api/demo/replay`. The keeper runs in the API process.
+- **Web**: Explore, Predict, Plan, Positions, Vault and Calibration, following `Safliq UI UX.html`, with a hash router. `npx next build` passes. Screenshots are in `docs/screenshots/`.
+- **Tests**: `go test ./...` passes (keeper idempotency and retry tests included); `npx tsx --test lib/payout.test.ts` gives 2 passing; `cargo test -p safliq` passes.
+- **Fixed after checking live data**:
+  - Round ranges now come from a reference pool that is actually trading (JUP's deepest pool had been silent for 50 minutes).
+  - Recent empty minutes are no longer cached as "no trade".
+- **Cut**: nothing yet. The minimal router (`/api/route`) exists, but Plan uses the clicked pool.
