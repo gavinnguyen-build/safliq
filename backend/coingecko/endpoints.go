@@ -296,6 +296,23 @@ func (c *Client) fetchMinutes(ctx context.Context, pool, token string, from, to 
 	// before_timestamp is inclusive: checked live, the newest bar returned has
 	// ts == before_timestamp (SPEC 17 note). So pages are [.., before].
 	before := to
+	// Minutes newer than this are recorded as "no trade" only up to the
+	// newest bar CoinGecko returned: a bar it has not indexed yet must not be
+	// cached as empty (checked 2026-12-13: a quiet pool's newest bar can be
+	// tens of minutes old, and indexing lag is not bounded by CandleLag).
+	settled := c.now().Unix() - int64(CandleSettle/time.Second)
+	upper := func(keep []Candle, before int64) int64 {
+		if before <= settled {
+			return before
+		}
+		newest := settled
+		for _, k := range keep {
+			if k.TS > newest {
+				newest = k.TS
+			}
+		}
+		return min(newest, before)
+	}
 	for before >= from {
 		q := url.Values{
 			"aggregate": {"1"}, "limit": {"1000"}, "currency": {"usd"}, "token": {token},
@@ -318,15 +335,15 @@ func (c *Client) fetchMinutes(ctx context.Context, pool, token string, from, to 
 		if len(cs) == 0 {
 			// Nothing at or before `before`: no trades in [from, before]
 			// (the pool is older but silent, or did not exist yet).
-			return c.cache.PutCandles(pool, token, nil, prov, from, before)
+			return c.cache.PutCandles(pool, token, nil, prov, from, upper(nil, before))
 		}
 		oldest := cs[0].TS
 		if len(cs) < 1000 || oldest <= from {
 			// A short page means the history ends here; minutes in
 			// [from, before] without a bar had no trades.
-			return c.cache.PutCandles(pool, token, keep, prov, from, before)
+			return c.cache.PutCandles(pool, token, keep, prov, from, upper(keep, before))
 		}
-		if err := c.cache.PutCandles(pool, token, keep, prov, oldest, before); err != nil {
+		if err := c.cache.PutCandles(pool, token, keep, prov, oldest, upper(keep, before)); err != nil {
 			return err
 		}
 		before = oldest - 60

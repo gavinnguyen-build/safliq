@@ -32,18 +32,25 @@ func (d *Deps) CoverSettlement(ctx context.Context, pool, mint string, expiry in
 // RoundSettlement is the Predict price: the 5-minute TWAP of the token's
 // deepest reference pool ending at close (SPEC 6A). If it did not trade in
 // those 5 minutes, the close of its last traded candle within the hour.
-func (d *Deps) RoundSettlement(ctx context.Context, mint string, close int64) (Settlement, error) {
-	return d.tokenTWAP(ctx, "", mint, close, 5, 3600)
+//
+// first is the pool the round's ranges were set on (RoundRanges takes the
+// first reference pool that was trading at open); it is tried first so the
+// round opens and closes on the same pool.
+func (d *Deps) RoundSettlement(ctx context.Context, mint string, close int64, first string) (Settlement, error) {
+	return d.tokenTWAP(ctx, "", mint, close, 5, 3600, first)
 }
 
-func (d *Deps) tokenTWAP(ctx context.Context, own, mint string, end int64, minutes int, noPrice int64) (Settlement, error) {
+func (d *Deps) tokenTWAP(ctx context.Context, own, mint string, end int64, minutes int, noPrice int64, first ...string) (Settlement, error) {
 	refs, err := d.TokenRefPools(ctx, mint, 10*time.Minute)
 	if err != nil {
 		return Settlement{}, err
 	}
 	var pools []string
+	if len(first) > 0 && first[0] != "" {
+		pools = append(pools, first[0])
+	}
 	for _, r := range refs {
-		if r.Address != own {
+		if r.Address != own && (len(first) == 0 || r.Address != first[0]) {
 			pools = append(pools, r.Address)
 		}
 	}
@@ -88,13 +95,25 @@ func (d *Deps) RoundRanges(ctx context.Context, mint string, open int64) (pref, 
 	if err != nil || len(refs) == 0 {
 		return 0, 0, edges, "", fmt.Errorf("reference pool for %s: %v", mint, err)
 	}
-	pool := refs[0].Address
+	// The first reference pool that traded in the 15 minutes before open:
+	// a quiet pool's TWAP would be its last trade carried forward.
 	from := open - 86_400
-	cs, _, err := d.CG.MinuteCandles(ctx, pool, mint, from, open-60)
-	if err != nil {
-		return 0, 0, edges, "", err
+	var pool string
+	var s pricing.Series
+	for _, r := range refs {
+		cs, _, err := d.CG.MinuteCandles(ctx, r.Address, mint, from, open-60)
+		if err != nil {
+			return 0, 0, edges, "", err
+		}
+		x := pricing.NewSeries(toPricing(cs), from, open-60)
+		if x.TradedIn(open-900, open) {
+			pool, s = r.Address, x
+			break
+		}
 	}
-	s := pricing.NewSeries(toPricing(cs), from, open-60)
+	if pool == "" {
+		return 0, 0, edges, "", fmt.Errorf("no reference pool of %s traded in the 15 minutes before %d", mint, open)
+	}
 	p, ok := s.TWAP(open, 5)
 	if !ok || p <= 0 {
 		return 0, 0, edges, "", fmt.Errorf("no 5-minute TWAP for %s at %d", pool, open)
@@ -107,7 +126,23 @@ func (d *Deps) RoundRanges(ctx context.Context, mint string, open int64) (pref, 
 	for i, k := range []float64{-1.5, -1, -0.5, 0, 0.5, 1, 1.5} {
 		edges[i] = p * math.Exp(k*sig)
 	}
-	return p, sig, edges, "/onchain/networks/solana/pools/" + pool + "/ohlcv/minute?token=" + mint, nil
+	return p, sig, edges, RangeSourcePrefix + pool + "/ohlcv/minute?token=" + mint, nil
+}
+
+const RangeSourcePrefix = "/onchain/networks/solana/pools/"
+
+// RangePool is the pool a round's ranges were set on, from its source path.
+func RangePool(src string) string {
+	if len(src) <= len(RangeSourcePrefix) {
+		return ""
+	}
+	rest := src[len(RangeSourcePrefix):]
+	for i, c := range rest {
+		if c == '/' {
+			return rest[:i]
+		}
+	}
+	return ""
 }
 
 // PredictEligible applies SPEC 6A to the token's deepest reference pool:

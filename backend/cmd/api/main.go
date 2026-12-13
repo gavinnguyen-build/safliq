@@ -129,6 +129,15 @@ func loadV3(ctx context.Context, d *market.Deps, log *slog.Logger) (*api.V3, err
 		return nil, err
 	}
 	v := &api.V3{Model: model, Decisions: dec, Experimental: exp, DepPath: env("DEPLOYMENT_FILE", filepath.Join("..", "deployments", "devnet.json")), DataDir: "data"}
+	if os.Getenv("DEMO_MODE") == "true" {
+		// SPEC 12: the replay market, only in demo mode.
+		rp, err := d.LoadReplay(ctx, env("REPLAY_FILE", filepath.Join("..", "deployments", "replay.json")), filepath.Join("data", "replay_state.json"))
+		if err != nil {
+			return nil, fmt.Errorf("replay: %w", err)
+		}
+		v.Replay = rp
+		log.Info("demo mode: replay market loaded", "pool", rp.W.Pool, "candles", len(rp.Candles))
+	}
 	dep, err := keeper.LoadDeployment(v.DepPath)
 	if err != nil {
 		log.Warn("no devnet deployment: chain routes off", "err", err)
@@ -153,5 +162,6 @@ func loadV3(ctx context.Context, d *market.Deps, log *slog.Logger) (*api.V3, err
 	}
 	bot, _ := key("BOT_KEYPAIR")
 	v.Keeper = keeper.New(v.RPC, d, dep, oracle, bot, "data", log)
+	v.Keeper.Replay = v.Replay
 	return v, nil
 }

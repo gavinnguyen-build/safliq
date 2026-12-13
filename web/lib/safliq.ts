@@ -77,6 +77,7 @@ export type Config = {
   split: string;
   deployment?: import("./tx").Deployment & { cluster: string; lookup_table?: string; staged_at?: string };
   deployment_error?: string;
+  replay?: { pool: string; name: string; start: string; end: string; source: string; note: string; started: boolean; started_at?: string; replay_now?: string; ends_at?: string };
 };
 
 export type Cover = {

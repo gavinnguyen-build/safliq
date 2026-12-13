@@ -83,6 +83,21 @@ async function mainnetPrices(mints: string[]): Promise<Record<string, { price: n
   return out;
 }
 
+// The replay market (SPEC 12) is created at the recorded price where the
+// playback starts: the close of the minute candle ending one hour into the
+// window (deployments/replay.json), from CoinGecko pool OHLCV.
+async function replayPrice(): Promise<{ price: number; asOf: string; source: string }> {
+  const w = JSON.parse(fs.readFileSync(path.join(root, "deployments", "replay.json"), "utf8"));
+  const at = w.start + 3600;
+  const src = `/onchain/networks/solana/pools/${w.pool}/ohlcv/minute?aggregate=1&before_timestamp=${at}&limit=1&currency=usd&token=${w.side}`;
+  const res = await fetch("https://pro-api.coingecko.com/api/v3" + src, { headers: { "x-cg-pro-api-key": envKey("COINGECKO_API_KEY") } });
+  if (!res.ok) throw new Error(`CoinGecko ${src}: HTTP ${res.status}`);
+  const body: any = await res.json();
+  const c = body?.data?.attributes?.ohlcv_list?.[0];
+  if (!c) throw new Error("no replay candle");
+  return { price: Number(c[4]), asOf: new Date(c[0] * 1000).toISOString(), source: src };
+}
+
 function load(): any {
   try {
     return JSON.parse(fs.readFileSync(OUT, "utf8"));
@@ -176,7 +191,8 @@ async function main() {
   void vsAcc;
 
   // 2. Markets: test mint, DLMM pool at the mainnet price, liquidity, bin arrays.
-  const prices = await mainnetPrices(markets.map((m) => m.mainnet_mint));
+  const prices = await mainnetPrices(markets.filter((m) => !m.replay).map((m) => m.mainnet_mint));
+  for (const m of markets) if (m.replay) prices[m.mainnet_mint] = await replayPrice();
   d.markets = d.markets ?? {};
   for (const m of markets) {
     const rec = (d.markets[m.symbol] = d.markets[m.symbol] ?? {});
@@ -275,18 +291,21 @@ async function main() {
     d.lookup_table = alt.toBase58();
     save(d);
   }
-  if (!d.lookup_table_extended) {
+  {
+    // Extend the table with every address not in it yet (idempotent).
     const alt = new PublicKey(d.lookup_table);
     const addrs: PublicKey[] = [pid, vaultState, usdcMint, vault, treasury, escrow, TOKEN_PROGRAM_ID, SystemProgram.programId, ComputeBudgetProgram.programId, new PublicKey(d.dlmm_program)];
     for (const m of Object.values<any>(d.markets)) {
       const pool = await DLMM.create(conn, new PublicKey(m.lb_pair), { cluster: "devnet" });
       addrs.push(new PublicKey(m.lb_pair), new PublicKey(m.market), new PublicKey(m.test_mint), pool.lbPair.reserveX, pool.lbPair.reserveY, pool.lbPair.oracle);
     }
-    for (let i = 0; i < addrs.length; i += 20) {
-      const ix = AddressLookupTableProgram.extendLookupTable({ lookupTable: alt, authority: admin.publicKey, payer: admin.publicKey, addresses: addrs.slice(i, i + 20) });
+    const have = new Set(((await conn.getAddressLookupTable(alt)).value?.state.addresses ?? []).map((a) => a.toBase58()));
+    const missing = addrs.filter((a, i) => !have.has(a.toBase58()) && addrs.findIndex((b) => b.equals(a)) === i);
+    for (let i = 0; i < missing.length; i += 20) {
+      const ix = AddressLookupTableProgram.extendLookupTable({ lookupTable: alt, authority: admin.publicKey, payer: admin.publicKey, addresses: missing.slice(i, i + 20) });
       await sendAndConfirmTransaction(conn, new Transaction().add(ix), [admin]);
     }
-    d.lookup_table_extended = addrs.length;
+    d.lookup_table_extended = have.size + missing.length;
     save(d);
   }
 

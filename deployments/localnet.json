@@ -110,9 +110,33 @@
       ],
       "seed_position": "5iH97Mu3qKuidLZ8B4q1xoMouP1BitcrQk59JkgjSJrF",
       "market": "FX68dFFxb4rrH32aqEJhMToixFCYqc3fVhZfREgU15qD"
+    },
+    "tcNFTs": {
+      "mirrors": "cNFTs (REPLAY)",
+      "mainnet_pool": "H3ET4XxhUYyYyxPnuEWqrwfLTDYbUAGL6YC1YdsHXtQj",
+      "mainnet_mint": "A71Uf3jwg57fNedSao9eFwm9eKSLYFbVJ85T4fuXpump",
+      "decimals": 6,
+      "tier": 0,
+      "max_tenor_secs": 0,
+      "max_coverage_usd": 100,
+      "replay": true,
+      "predict": false,
+      "test_mint": "9Q6hKXdAQnH7zz3XTFBWAMzGyr1yh5Cbo1QVCdano7c4",
+      "created_price_usd": 0.000139084524700874,
+      "created_price_source": "/onchain/networks/solana/pools/H3ET4XxhUYyYyxPnuEWqrwfLTDYbUAGL6YC1YdsHXtQj/ohlcv/minute?aggregate=1&before_timestamp=1790724300&limit=1&currency=usd&token=base",
+      "created_price_as_of": "2026-09-29T23:23:00.000Z",
+      "minted": true,
+      "lb_pair": "GGgKrE5mrskQzHx1QVit7qaXBCcPRGJkHsTvq3wHYaJK",
+      "active_id": -1115,
+      "bin_arrays": [
+        -17,
+        -16
+      ],
+      "seed_position": "45hZayHwV9e7exTapjJsuzJkWPiSFoW4Fgf8eDtZXkJc",
+      "market": "65M71KZftPx8R4NAa27KKFSQCv7V293RdcVXPDRGGdbC"
     }
   },
   "lookup_table": "BJYT2CGF8dea9qPMZ8cgJEgjGswT1dxy5XzNrM1tFLnu",
-  "lookup_table_extended": 34,
+  "lookup_table_extended": 40,
   "staged_at": "2026-12-13T14:33:20.720Z"
 }

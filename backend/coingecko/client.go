@@ -32,6 +32,9 @@ const (
 	TTLList      = 60 * time.Second // trending, new pools and megafilter pages
 	TTLTrades    = 30 * time.Second
 	TTLPrice     = 10 * time.Second
+	// CandleSettle: empty minutes older than this are cached as "no trade";
+	// newer ones only up to the newest bar returned.
+	CandleSettle = 10 * time.Minute
 )
 
 // Provenance says where a number came from.

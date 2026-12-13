@@ -80,6 +80,13 @@ type PlanInput struct {
 	InRange   float64  // share of time in range, own history (SPEC 6.5)
 	Now       int64
 	RakeUSD   float64 // available rake balance for subsidies
+	// PriceTenorSec is the ladder tenor whose fitted model prices the cover
+	// when TenorSec is not on the ladder: the 10-minute replay demo term is
+	// priced with the 1h model (a longer tenor, so a higher expected loss).
+	PriceTenorSec int64
+	// Replay: the demo replay market (SPEC 12). Pool TVL and reserves at the
+	// replayed time are not in OHLCV, so fees and entry cost are not estimated.
+	Replay bool
 }
 
 // Plan is a live plan with every component.
@@ -161,9 +168,16 @@ func LivePlan(p Params, cm *CoverModel, in PlanInput) (Plan, error) {
 	pl.SwapFeeUSD = swap * p.SwapFee
 	pl.EntryCost = swap*(m.FeeRate+p.SwapFee+impIn) + exit*(m.FeeRate+p.SwapFee+impOut)
 	pl.EntryAPR = pl.EntryCost / pl.V0 * 365 / in.HoldDays
+	if in.Replay {
+		pl.FeeUSD, pl.FeeAPR, pl.HeadlineAPR, pl.EntryCost, pl.EntryAPR = 0, 0, 0, 0, 0
+	}
 
 	// Cover (SPEC 6.2-6.4).
-	ti := TenorIndex(in.TenorSec)
+	pt := in.TenorSec
+	if in.PriceTenorSec > 0 {
+		pt = in.PriceTenorSec
+	}
+	ti := TenorIndex(pt)
 	switch {
 	case in.C <= 0:
 		pl.Why = "no cover requested"

@@ -163,6 +163,19 @@ export function Shell() {
           </div>
           {cfgError && <div className="sf-banner bad">API unreachable: {cfgError}</div>}
           {cfg?.deployment_error && <div className="sf-banner warn">{cfg.deployment_error}</div>}
+          {cfg?.replay && (page === "positions" || (page === "plan" && route[1] === cfg.replay.pool)) && (
+            <div className="sf-banner warn">
+              <b>REPLAY</b>: real data from pool {cfg.replay.pool} ({cfg.replay.name}), {cfg.replay.start.replace("T", " ").slice(0, 16)} to {cfg.replay.end.replace("T", " ").slice(0, 16)} UTC,
+              {" "}played back in real time{cfg.replay.started ? ` since ${new Date(cfg.replay.started_at!).toLocaleTimeString("en-US")}` : " (not started)"}. Only the replay market uses it; every other market is live.
+              {" "}<a href={`https://www.geckoterminal.com/solana/pools/${cfg.replay.pool}`} target="_blank" rel="noreferrer">Check on GeckoTerminal</a>
+            </div>
+          )}
+          {page === "explore" && cfg?.replay && (
+            <div className="sf-banner info">
+              Demo mode: the replay market plays back a real crash of {cfg.replay.name} with a 10-minute cover term.{" "}
+              <a href={`#/plan/${cfg.replay.pool}`}>Open the replay market</a>
+            </div>
+          )}
           {page === "explore" && <Explore />}
           {page === "plan" && route[1] && <PlanPage key={route[1]} pool={route[1]} />}
           {page === "predict" && <Predict />}

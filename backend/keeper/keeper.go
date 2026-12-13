@@ -84,7 +84,8 @@ type Keeper struct {
 	Oracle solana.PrivateKey
 	Bot    solana.PrivateKey // empty: no bot
 	Log    *slog.Logger
-	Dir    string // data dir for rounds.json and settlements.json
+	Dir    string         // data dir for rounds.json and settlements.json
+	Replay *market.Replay // DEMO_MODE only (SPEC 12)
 
 	mu          sync.Mutex
 	rounds      map[string]*RoundMeta
@@ -187,7 +188,9 @@ func scale(usd float64) uint64 { return uint64(math.Round(usd * onchain.PriceSca
 func (k *Keeper) prices(ctx context.Context) error {
 	var mints []string
 	for _, m := range k.Dep.Markets {
-		mints = append(mints, m.MainnetMint)
+		if !m.Replay {
+			mints = append(mints, m.MainnetMint)
+		}
 	}
 	px, _, err := k.Deps.CG.TokenPrices(ctx, uniq(mints))
 	if err != nil {
@@ -195,7 +198,7 @@ func (k *Keeper) prices(ctx context.Context) error {
 	}
 	var ixs []solana.Instruction
 	for _, m := range k.Dep.Markets {
-		if p := px[m.MainnetMint]; p > 0 {
+		if p := px[m.MainnetMint]; p > 0 && !m.Replay {
 			ixs = append(ixs, onchain.UpdatePrice(k.Addr, k.Oracle.PublicKey(), solana.MustPublicKeyFromBase58(m.Market), scale(p)))
 		}
 	}
@@ -319,7 +322,11 @@ func (k *Keeper) settleRounds(ctx context.Context) error {
 			continue
 		}
 		if r.PricePostedAt == 0 && now < r.CloseTS+3600 {
-			st, err := k.Deps.RoundSettlement(ctx, r.TokenMint.String(), r.CloseTS)
+			first := ""
+			if m := k.Meta(r.Address.String()); m != nil {
+				first = market.RangePool(m.RangeSource)
+			}
+			st, err := k.Deps.RoundSettlement(ctx, r.TokenMint.String(), r.CloseTS, first)
 			if err != nil {
 				k.Log.Warn("round price", "round", r.Address, "err", err)
 				continue
@@ -394,9 +401,15 @@ func (k *Keeper) settleCovers(ctx context.Context) error {
 		if !have {
 			var st market.Settlement
 			if m.Replay {
-				continue // replay settlements come from the demo replayer
+				// SPEC 12: the replay market settles on the recorded window,
+				// same TWAP and dead rules.
+				if k.Replay == nil {
+					continue
+				}
+				st, err = k.Replay.Settle(c.ExpiryTS, k.Deps.Params)
+			} else {
+				st, err = k.Deps.CoverSettlement(ctx, m.MainnetPool, m.MainnetMint, c.ExpiryTS)
 			}
-			st, err = k.Deps.CoverSettlement(ctx, m.MainnetPool, m.MainnetMint, c.ExpiryTS)
 			if err != nil {
 				k.Log.Warn("cover settlement", "cover", c.ID, "err", err)
 				continue

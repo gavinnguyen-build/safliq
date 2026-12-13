@@ -41,6 +41,7 @@ type V3 struct {
 	RPC          *rpc.Client
 	Quoter       solana.PrivateKey
 	DataDir      string
+	Replay       *market.Replay // set only when DEMO_MODE=true (SPEC 12)
 
 	mu     sync.Mutex
 	quotes map[string]*issued
@@ -75,6 +76,37 @@ func (s *Server) RoutesV3(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/positions", s.positions)
 	mux.HandleFunc("GET /api/vault", s.vault)
 	mux.HandleFunc("GET /api/route", s.route)
+	mux.HandleFunc("POST /api/demo/replay", s.replayStart)
+}
+
+// freshEntry is the pool's evaluation input on fresh data. The replay pool
+// (DEMO_MODE only) keeps the live hard-block checks and takes its series,
+// P0 and age from the recorded window.
+func (s *Server) freshEntry(ctx context.Context, pool string) (*market.Entry, bool, error) {
+	rp := s.V3.Replay
+	if rp != nil && pool == rp.W.Pool {
+		v, err := s.Deps.Load(market.WithFresh(ctx), pool)
+		if err != nil {
+			return nil, true, err
+		}
+		if !v.Blocked() {
+			if err := rp.View(v, time.Now().Unix()); err != nil {
+				return nil, true, err
+			}
+		}
+		return &market.Entry{View: v}, true, nil
+	}
+	e, err := s.Deps.QuoteFresh(ctx, pool, s.Sample, s.Options)
+	return e, false, err
+}
+
+func (s *Server) replayStart(w http.ResponseWriter, r *http.Request) {
+	if s.V3.Replay == nil {
+		httpError(w, errors.New("demo mode is off (DEMO_MODE=true enables the replay market)"), http.StatusNotFound)
+		return
+	}
+	s.V3.Replay.Start(time.Now().Unix())
+	writeJSON(w, s.V3.Replay.Info())
 }
 
 func (s *Server) loadCovers() {
@@ -107,6 +139,9 @@ func (v *V3) devnetMarket(pool string) (string, keeper.DeploymentMarket, bool) {
 
 func (s *Server) config(w http.ResponseWriter, r *http.Request) {
 	out := map[string]any{"tenor_by_tier": s.V3.Decisions, "experimental": s.V3.Experimental, "split": time.Unix(s.V3.Model.Split, 0).UTC()}
+	if s.V3.Replay != nil {
+		out["replay"] = s.V3.Replay.Info()
+	}
 	if s.V3.Dep == nil {
 		out["deployment_error"] = "no devnet deployment file (" + s.V3.DepPath + "): Add LP, Predict and Positions are unavailable"
 	} else {
@@ -188,7 +223,7 @@ func (s *Server) plan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer s.track()
-	ent, err := s.Deps.QuoteFresh(r.Context(), req.Pool, s.Sample, s.Options)
+	ent, replay, err := s.freshEntry(r.Context(), req.Pool)
 	if err != nil {
 		httpError(w, err, http.StatusBadGateway)
 		return
@@ -200,7 +235,7 @@ func (s *Server) plan(w http.ResponseWriter, r *http.Request) {
 		numbers[k] = Num{n.Value, n.Source, n.AsOf}
 	}
 	out := map[string]any{"pool": req.Pool, "name": ent.View.Pool.Name, "token": ent.View.Symbol, "eval": e, "numbers": numbers,
-		"candles": quoteNote{ent.View.SeriesProv.Source, ent.View.SeriesProv.AsOf}, "experimental": s.V3.Experimental}
+		"candles": quoteNote{ent.View.SeriesProv.Source, ent.View.SeriesProv.AsOf}, "experimental": s.V3.Experimental, "replay": replay}
 	if rakeErr != nil {
 		out["rake_error"] = rakeErr.Error()
 	}
@@ -298,7 +333,7 @@ func (s *Server) submit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Re-check freshness, blocks and Cover paused on fresh data (6.7.2-3).
-	ent, err := s.Deps.QuoteFresh(r.Context(), q.Pool, s.Sample, s.Options)
+	ent, replay, err := s.freshEntry(r.Context(), q.Pool)
 	if err != nil {
 		httpError(w, err, http.StatusBadGateway)
 		return
@@ -317,8 +352,15 @@ func (s *Server) submit(w http.ResponseWriter, r *http.Request) {
 		httpError(w, fmt.Errorf("price moved %.2f%% since the quote: re-quote", 100*(p/q.PriceUSD-1)), http.StatusConflict)
 		return
 	}
-	// 6.7.1 price deviation: latest price within 3% of the 15-minute TWAP.
-	if px, _, err := s.Deps.CG.TokenPrices(r.Context(), []string{q.Mint}); err == nil {
+	// 6.7.1 price deviation: latest price within 3% of the 15-minute TWAP
+	// (the replay market's latest price is the last replayed minute).
+	if replay {
+		ser := ent.View.Series
+		if c, ok := ser.TWAP(ser.End()+60, 1); ok && math.Abs(c/p-1) > 0.03 {
+			httpError(w, fmt.Errorf("replayed price %.6g is %.1f%% off its 15-minute TWAP: re-quote", c, 100*(c/p-1)), http.StatusConflict)
+			return
+		}
+	} else if px, _, err := s.Deps.CG.TokenPrices(r.Context(), []string{q.Mint}); err == nil {
 		if spot := px[q.Mint]; spot > 0 && math.Abs(spot/p-1) > 0.03 {
 			httpError(w, fmt.Errorf("price %.6g is %.1f%% off its 15-minute TWAP: re-quote", spot, 100*(spot/p-1)), http.StatusConflict)
 			return

@@ -1,0 +1,10 @@
+{
+  "pool": "H3ET4XxhUYyYyxPnuEWqrwfLTDYbUAGL6YC1YdsHXtQj",
+  "name": "cNFTs / SOL",
+  "mint": "A71Uf3jwg57fNedSao9eFwm9eKSLYFbVJ85T4fuXpump",
+  "side": "base",
+  "start": 1790720340,
+  "end": 1790729100,
+  "source": "/onchain/networks/solana/pools/H3ET4XxhUYyYyxPnuEWqrwfLTDYbUAGL6YC1YdsHXtQj/ohlcv/minute?include_empty_intervals=true&currency=usd&token=base",
+  "note": "cNFTs/SOL fell about 55% in the 25 minutes after 23:20 UTC on 2026-09-29 (15-minute TWAP 0.000170 at 23:20, 0.000074 at 23:45). Found in the Cover v2 validation sample (1h window ratio 0.25). Playback starts at 23:19 (the hour before plays as history), when the 1h price change is +1.7%, so cover is not paused; Cover paused triggers from 23:23 as the real drop begins."
+}

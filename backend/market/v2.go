@@ -11,6 +11,9 @@ import (
 // Status labels for v3 (SPEC 4.1, 6.1, 6.3).
 const (
 	StatusPaused = "Cover paused"
+	StatusReplay = "Replay demo"
+	// ReplayTenorSec is the program's REPLAY_TENOR (SPEC 12).
+	ReplayTenorSec = 600
 )
 
 // TierDecision is the validated outcome for one tier (SPEC 6.8), read from
@@ -100,6 +103,12 @@ func (d *Deps) Evaluate(v *View, cm *pricing.CoverModel, dec Decisions, c, amoun
 	if ok && td.TenorSec > 0 {
 		e.Tenor, e.TenorSec, e.CapUSD = td.Tenor, td.TenorSec, td.CapUSD
 	}
+	priceTenor := int64(0)
+	if v.Replay {
+		// SPEC 12: the 10-minute demo term, on the replay market only, priced
+		// with the 1h model; coverage capped at $100.
+		e.Tenor, e.TenorSec, e.CapUSD, priceTenor = "10m (replay demo)", ReplayTenorSec, 100, 3600
+	}
 	if m.P0 <= 0 {
 		e.Status = StatusUnavailable
 		e.Reasons = append(e.Reasons, v.Ineligible...)
@@ -113,7 +122,11 @@ func (d *Deps) Evaluate(v *View, cm *pricing.CoverModel, dec Decisions, c, amoun
 	f, fok := pricing.FeaturesAt(v.Series, end, v.Pool.PoolCreatedAt.Unix())
 	tenor := e.TenorSec
 	coverOK := len(v.Ineligible) == 0 && tenor > 0 && fok
-	if paused, why := pricing.Paused(p, f.Drop1h, netSell, &tvl); paused {
+	var tvlp *float64
+	if !v.Replay {
+		tvlp = &tvl // the replayed time has no TVL: only the price-drop pause applies
+	}
+	if paused, why := pricing.Paused(p, f.Drop1h, netSell, tvlp); paused {
 		e.Paused = why
 		coverOK = false
 	}
@@ -139,7 +152,7 @@ func (d *Deps) Evaluate(v *View, cm *pricing.CoverModel, dec Decisions, c, amoun
 	if !coverOK {
 		cc = 0
 	}
-	pl, err := pricing.LivePlan(p, cm, pricing.PlanInput{Market: m, AmountUSD: amount, C: cc, TenorSec: tenor, HoldDays: holdDays, Features: f, InRange: inRange, Now: end, RakeUSD: rakeUSD})
+	pl, err := pricing.LivePlan(p, cm, pricing.PlanInput{Market: m, AmountUSD: amount, C: cc, TenorSec: tenor, HoldDays: holdDays, Features: f, InRange: inRange, Now: end, RakeUSD: rakeUSD, PriceTenorSec: priceTenor, Replay: v.Replay})
 	if err != nil {
 		return Eval{Status: StatusError, Reasons: []string{err.Error()}, Tier: e.Tier}
 	}
@@ -155,6 +168,8 @@ func (d *Deps) Evaluate(v *View, cm *pricing.CoverModel, dec Decisions, c, amoun
 		e.Status, e.Reasons = StatusUnavailable, []string{"fewer than 60 minute returns in the last 24h"}
 	case pl.Cover == nil:
 		e.Status, e.Reasons = StatusUnavailable, []string{pl.Why}
+	case v.Replay:
+		e.Status = StatusReplay
 	case pl.NetAPR > 0:
 		e.Status = StatusProtectable
 	default:

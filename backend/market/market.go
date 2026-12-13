@@ -64,6 +64,7 @@ type View struct {
 	Mint       *chain.Mint
 	Pair       *chain.LbPair
 	MarketHrs  string         // market-hours coin category, "" if none (SPEC 6.1)
+	Replay     bool           // the demo replay market: series and P0 from the recorded window (SPEC 12)
 	Core       bool           // SOL, a liquid staking token or CoinGecko top 200 (SPEC 6.1 tiers)
 	NotDLMM    bool           // lb_pair account is not a DLMM LbPair: drop from the list
 	Series     pricing.Series `json:"-"`
@@ -109,7 +110,9 @@ func (d *Deps) Build(ctx context.Context, p coingecko.Pool) *View {
 	// Token info (honeypot, holders, coin id).
 	tokenInfo := d.CG.TokenInfo
 	if ctx.Value(freshKey{}) != nil {
-		tokenInfo = func(ctx context.Context, mint string) (coingecko.TokenInfo, error) { return d.CG.FreshTokenInfo(ctx, mint) }
+		tokenInfo = func(ctx context.Context, mint string) (coingecko.TokenInfo, error) {
+			return d.CG.FreshTokenInfo(ctx, mint)
+		}
 	}
 	if t, err := tokenInfo(ctx, v.TokenMint); err != nil {
 		fail("token info", err)
