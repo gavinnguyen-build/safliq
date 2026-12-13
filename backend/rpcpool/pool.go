@@ -11,10 +11,15 @@ import (
 	"net/http"
 	"strings"
 	"sync/atomic"
+	"time"
 
 	"github.com/gagliardetto/solana-go/rpc"
 	"github.com/gagliardetto/solana-go/rpc/jsonrpc"
 )
+
+// AttemptTimeout bounds one call on one endpoint. Without it a stalled
+// endpoint holds the keeper for the HTTP client's 5-minute default.
+var AttemptTimeout = 20 * time.Second
 
 // Pool implements rpc.JSONRPCClient over several endpoints.
 type Pool struct {
@@ -71,7 +76,7 @@ func Retryable(err error) bool {
 
 // each runs f on the endpoints, starting at the next one in turn, until one
 // answers without a retryable error.
-func (p *Pool) each(ctx context.Context, f func(rpc.JSONRPCClient) error) error {
+func (p *Pool) each(ctx context.Context, f func(context.Context, rpc.JSONRPCClient) error) error {
 	if len(p.clients) == 0 {
 		return errors.New("rpcpool: no endpoint")
 	}
@@ -81,7 +86,15 @@ func (p *Pool) each(ctx context.Context, f func(rpc.JSONRPCClient) error) error 
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if err = f(p.clients[(start+i)%len(p.clients)]); !Retryable(err) {
+		actx, cancel := context.WithTimeout(ctx, AttemptTimeout)
+		err = f(actx, p.clients[(start+i)%len(p.clients)])
+		cancel()
+		// A timeout of this attempt only (the caller's context still live)
+		// moves on to the next endpoint like a rate limit does.
+		if ctx.Err() == nil && errors.Is(err, context.DeadlineExceeded) {
+			continue
+		}
+		if !Retryable(err) {
 			return err
 		}
 	}
@@ -89,16 +102,18 @@ func (p *Pool) each(ctx context.Context, f func(rpc.JSONRPCClient) error) error 
 }
 
 func (p *Pool) CallForInto(ctx context.Context, out any, method string, params []any) error {
-	return p.each(ctx, func(c rpc.JSONRPCClient) error { return c.CallForInto(ctx, out, method, params) })
+	return p.each(ctx, func(ctx context.Context, c rpc.JSONRPCClient) error { return c.CallForInto(ctx, out, method, params) })
 }
 
 func (p *Pool) CallWithCallback(ctx context.Context, method string, params []any, cb func(*http.Request, *http.Response) error) error {
-	return p.each(ctx, func(c rpc.JSONRPCClient) error { return c.CallWithCallback(ctx, method, params, cb) })
+	return p.each(ctx, func(ctx context.Context, c rpc.JSONRPCClient) error {
+		return c.CallWithCallback(ctx, method, params, cb)
+	})
 }
 
 func (p *Pool) CallBatch(ctx context.Context, reqs jsonrpc.RPCRequests) (jsonrpc.RPCResponses, error) {
 	var out jsonrpc.RPCResponses
-	err := p.each(ctx, func(c rpc.JSONRPCClient) error {
+	err := p.each(ctx, func(ctx context.Context, c rpc.JSONRPCClient) error {
 		var e error
 		out, e = c.CallBatch(ctx, reqs)
 		return e

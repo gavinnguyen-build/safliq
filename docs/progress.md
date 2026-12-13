@@ -37,3 +37,22 @@ One entry per step (what shipped, what was cut, test results, links).
 - **Blocked**:
   - Devnet deploy: the deployer `HbPy…FtEE` has 0 SOL, and `solana airdrop` is rate-limited. About 8 SOL from faucet.solana.com is needed; then follow `docs/DEPLOY.md`.
   - Hosting: no Vercel or Fly credential on this machine. The Dockerfile is built and tested.
+
+## 2026-12-13 — Devnet live
+
+- **Program**: deployed to devnet, `a7RDWmv8KM4GisHxPc24jpjnZKsneNLUoS9HKAj8gFs`, slot 532665271. `cargo test -p safliq` passed right before the deploy.
+- **Staging**: `CLUSTER=devnet stage.ts` created 5 markets, the vault (50k tUSDC), lookup table `HTeq83A1ukSmj6kcdfuurb7Ee5gFZEq34yaSNvczXz8o` and BOT funding (`deployments/devnet.json`).
+- **Verified on devnet** (Chrome, wallet adapter, demo wallet `3eQg…vrmP`):
+  - Faucet works.
+  - Add LP with cover on SOL: 24h tenor, $90 coverage, premium $1.08.
+  - Add LP with cover on the replay market. That cover settled Paid at **$3.48**: entry $0.0001704, recorded 15-min TWAP $0.0001591.
+  - A $10 Predict bet. The SOL round settled with a winner: $25 losing, $5 rake to the vault.
+  - Rounds with no winner refunded. The BOT stakes $5 on each of the two central ranges.
+- **Fixes found on devnet**:
+  - The public devnet RPC returns 429s. Calls now rotate across several endpoints (`backend/rpcpool`, `web/lib/rpc.ts`).
+  - Websocket confirmations hung, so the web now confirms by polling.
+  - A stalled endpoint held the keeper for minutes (the HTTP default timeout is 5 min). Each attempt now has a 20 s limit, with a test.
+  - `stage.ts` now handles the lookup table's recent-slot check.
+- **Open**:
+  - Hosting: no credential here. Until it is hosted, the keeper runs on this Mac and stops when the Mac sleeps or loses its network; a 20-minute network gap on Dec 13 delayed settlements by up to an hour.
+  - SOL budget: about 1.7 SOL a day (estimate) for round and BOT bet rent.

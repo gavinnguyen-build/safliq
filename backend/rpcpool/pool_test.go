@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/gagliardetto/solana-go/rpc"
 )
@@ -51,5 +52,31 @@ func TestPoolReturnsRequestErrors(t *testing.T) {
 	}
 	if hits.Load() != 1 {
 		t.Fatalf("a request error must not be retried elsewhere: %d hits", hits.Load())
+	}
+}
+
+func TestPoolMovesPastStalledEndpoint(t *testing.T) {
+	AttemptTimeout = 300 * time.Millisecond
+	defer func() { AttemptTimeout = 20 * time.Second }()
+	stall := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-r.Context().Done():
+		case <-time.After(5 * time.Second):
+		}
+	}))
+	defer stall.Close()
+	good := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"jsonrpc":"2.0","result":7,"id":1}`))
+	}))
+	defer good.Close()
+	p := New(stall.URL + "," + good.URL)
+	c := rpc.NewWithCustomRPCClient(p)
+	t0 := time.Now()
+	slot, err := c.GetSlot(context.Background(), rpc.CommitmentConfirmed)
+	if err != nil || slot != 7 {
+		t.Fatalf("slot %d err %v", slot, err)
+	}
+	if d := time.Since(t0); d > 2*time.Second {
+		t.Fatalf("took %v: the stalled endpoint was not abandoned", d)
 	}
 }
