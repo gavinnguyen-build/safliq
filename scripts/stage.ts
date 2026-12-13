@@ -118,6 +118,7 @@ async function main() {
   d.cluster = CLUSTER;
   d.rpc = RPC.includes("api-key") ? "(redacted)" : RPC;
   d.program_id = pid.toBase58();
+  d.staged_at = d.staged_at ?? new Date().toISOString(); // vault launch: start of the coverage-ratio window (SPEC 6.11)
   d.dlmm_program = "LBUZKhRxPF3XUpBCjp4YzTKgLccjZhTSDM9YuVaPwxo";
   Object.assign(d, {
     admin: admin.publicKey.toBase58(),

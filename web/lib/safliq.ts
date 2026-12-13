@@ -9,7 +9,12 @@ export type Card = {
   name: string;
   token: string;
   token_mint: string;
-  status: "Protectable" | "Not worth LPing" | "Cover unavailable" | "Blocked" | "Error";
+  status: "Protectable" | "Not worth LPing" | "Cover unavailable" | "Cover paused" | "Blocked" | "Error";
+  tier?: string;
+  cover_tenor?: string;
+  coverage_cap_usd?: number;
+  cover_paused?: string;
+  devnet_enabled?: boolean;
   reasons?: string[];
   warnings?: string[];
   age_hours: Num;
@@ -25,7 +30,7 @@ export type Card = {
   sparkline_source?: Num;
 };
 
-export type Tab = "all" | "protectable" | "notworth" | "blocked" | "hot";
+export type Tab = "all" | "protectable" | "notworth" | "blocked" | "hot" | "devnet";
 
 export type PoolsPage = {
   pools: Card[];
@@ -54,3 +59,88 @@ export function prov(n?: Num): string {
   if (!n) return "";
   return `${n.source}\nas of ${new Date(n.as_of).toLocaleString()}`;
 }
+
+// ---------------------------------------------------------------- v3 API
+
+async function call<T>(path: string, init?: RequestInit): Promise<T> {
+  const r = await fetch(API_URL + path, { cache: "no-store", ...init });
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(body.error ?? `${path}: HTTP ${r.status}`);
+  return body as T;
+}
+
+export type TierDecision = { tenor: string; tenor_sec?: number; test_pools?: number; loss_ratio?: number; coverage_cap_usd?: number };
+
+export type Config = {
+  tenor_by_tier: Record<string, TierDecision>;
+  experimental: boolean;
+  split: string;
+  deployment?: import("./tx").Deployment & { cluster: string; lookup_table?: string; staged_at?: string };
+  deployment_error?: string;
+};
+
+export type Cover = {
+  c: number; v0: number; coverage: number; el_cell: number; p_loss_cell: number; cell_level: string; cell_windows: number;
+  k: number; el: number; expected_payout: number; gross_premium: number; subsidy: number; premium: number; floor_applied: boolean; app_fee: number;
+};
+
+export type Plan = {
+  v0_usd: number; swap_usd: number; range_lower: number; range_upper: number; bins: number; v_curve: number[];
+  cell_level?: string; cell_windows?: number; k?: number; cover?: Cover; why?: string;
+  in_range: number; expected_fees_per_tenor: number; fee_apr: number; headline_apr: number; safliq_swap_fee_usd: number;
+  entry_cost: number; premium_apr: number; entry_cost_apr: number; net_apr_after_cover: number; earn_per_day_usd: number;
+  scenarios: { move: number; loss_usd: number; payout_usd: number; net_loss_usd: number }[];
+};
+
+export type Eval = {
+  status: string; reasons?: string[]; tier?: string; tenor?: string; tenor_sec?: number; coverage_cap_usd?: number;
+  cover_paused?: string; warnings?: string[]; plan?: Plan;
+};
+
+export type BuyCoverArgs = import("./tx").BuyCoverArgs;
+
+export type PlanResp = {
+  pool: string; name: string; token: string; eval: Eval; numbers: Record<string, Num>; candles: { source: string; as_of: string };
+  experimental: boolean; devnet_enabled: boolean; rake_error?: string; cover_error?: string;
+  devnet_market?: { symbol: string; market: string; lb_pair: string; test_mint: string; decimals: number };
+  swap_usdc?: number; safliq_swap_fee_usdc?: number; quote_id?: string; quote_valid_s?: number; buy_cover?: BuyCoverArgs; quoter?: string;
+};
+
+export type Round = {
+  Address: string; TokenMint: string; OpenTS: number; LockTS: number; CloseTS: number; Edges: number[]; Totals: number[]; Counts: number[];
+  Status: number; Price: number; PricePostedAt: number; Winner: number; Losing: number; Winning: number; Rake: number; Owed: number; Paid: number; Claims: number;
+};
+export type Bet = { Address: string; Owner: string; Round: string; Range: number; Amount: number; Claimed: boolean; Bot: boolean };
+export type Settlement = { price_usd: number; dead: boolean; source: string; sources_checked?: string[]; evidence?: string; as_of: string; [k: string]: unknown };
+export type RoundMeta = { round: string; mint: string; symbol: string; open_ts: number; p_ref_usd: number; sigma_15m: number; edges_usd: number[]; range_source: string; range_as_of: string; settlement?: Settlement };
+export type RoundRow = { round: Round; meta?: RoundMeta; total: number; implied: number[]; bot_stake: number[]; my_bets?: Bet[]; source: string };
+
+export type CoverAcc = {
+  Address: string; ID: number; Owner: string; Market: string; Position: string; EntryPrice: number; CBps: number; V0: number; Coverage: number;
+  Curve: number[]; Premium: number; Subsidy: number; TenorSecs: number; ExpiryTS: number; CreatedAt: number; Status: number; Payout: number;
+};
+export type PositionRow = { cover: CoverAcc; market: { mirrors: string; mainnet_pool: string; test_mint: string; lb_pair: string }; settlement?: Settlement; current_payout_usdc?: Num; current_price_usd?: Num };
+
+export type VaultResp = Record<string, Num> & {
+  covers: number; coverage_ratio: number | null; capacity_per_day: number; bootstrap_allowance_per_day: number; expected_payout_open: number;
+  days_since_launch: number; average_window_days: number; staged_at: string; lock_cap_share: number; per_market_cap_bps: number;
+};
+
+export const v3 = {
+  config: () => call<Config>("/api/config"),
+  plan: (pool: string, amount: number, c_bps: number, hold_days = 7) =>
+    call<PlanResp>("/api/plan", { method: "POST", body: JSON.stringify({ pool, amount, c_bps, hold_days }) }),
+  submit: (quote_id: string, tx: string) => call<{ signature: string }>("/api/submit", { method: "POST", body: JSON.stringify({ quote_id, tx }) }),
+  rounds: (owner?: string) => call<{ rounds: RoundRow[]; as_of: string; keeper_last_tick?: string; keeper_error?: string }>("/api/rounds?limit=40" + (owner ? `&owner=${owner}` : "")),
+  positions: (owner: string) => call<{ covers: PositionRow[] | null; as_of: string; price_error?: string }>(`/api/positions?owner=${owner}`),
+  vault: () => call<VaultResp>("/api/vault"),
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  calibration: () => call<any>("/api/calibration"),
+};
+
+export const fmtUsd = (v: number, d = 2) => (v < 0 ? "−" : "") + "$" + Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
+export const fmtPct = (v: number, d = 1) => (v < 0 ? "−" : "") + Math.abs(v * 100).toFixed(d) + "%";
+export const fmtPx = (v: number) => (v >= 1000 ? v.toLocaleString("en-US", { maximumFractionDigits: 0 }) : v >= 1 ? v.toFixed(3) : v.toPrecision(4));
+export const usdc = (micro: number) => micro / 1e6;
+export const ROUND_STATUS = ["Open", "Settled", "No winner (refund)", "Void (refund)"];
+export const COVER_STATUS = ["Active", "Paid", "Expired", "Void"];

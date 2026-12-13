@@ -13,6 +13,10 @@ export function Providers({ children }: { children: ReactNode }) {
   // automatically. The only listed adapter is the opt-in demo wallet.
   const wallets = useMemo(() => {
     const demo = demoWalletFromEnv();
+    // Recording a demo: preselect the demo wallet so autoConnect picks it.
+    if (demo && typeof window !== "undefined" && !window.localStorage.getItem("walletName")) {
+      window.localStorage.setItem("walletName", JSON.stringify(demo.name));
+    }
     return demo ? [demo] : [];
   }, []);
   return (

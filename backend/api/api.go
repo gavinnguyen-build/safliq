@@ -189,6 +189,13 @@ func (s *Server) pools(w http.ResponseWriter, r *http.Request) {
 			if e.Status != market.StatusBlocked {
 				continue
 			}
+		case "devnet":
+			if s.V3 == nil {
+				continue
+			}
+			if _, _, ok := s.V3.devnetMarket(e.View.Pool.Address); !ok {
+				continue
+			}
 		case "hot":
 			// Every pool meeting the Hot rule, whatever its status (SPEC 6.10).
 			if !e.Heat.Hot {

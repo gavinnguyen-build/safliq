@@ -6,6 +6,7 @@ import { fetchPools, prov, type Card, type PoolsPage, type Tab } from "@/lib/saf
 const TABS: { id: Tab; label: string; count: string }[] = [
   { id: "all", label: "All", count: "" },
   { id: "protectable", label: "Protectable", count: "Protectable" },
+  { id: "devnet", label: "Live on devnet", count: "" },
   { id: "notworth", label: "Not worth LPing", count: "Not worth LPing" },
   { id: "blocked", label: "Blocked", count: "Blocked" },
   { id: "hot", label: "Hot", count: "Hot" },
@@ -84,6 +85,7 @@ function Spark({ c, kind }: { c: Card; kind: string }) {
 function PoolCard({ c }: { c: Card }) {
   const [a, b] = pairParts(c.name);
   const kind = c.status === "Protectable" ? "ok" : c.status === "Not worth LPing" ? "bad" : c.status === "Blocked" ? "blocked" : "na";
+  const canPlan = c.status !== "Blocked" && c.status !== "Error";
   const earn = c.earn_per_day_1000_x30;
   const h = hue(a);
   const grad = kind === "blocked" ? "linear-gradient(135deg,#5A5470,#3A3450)" : `linear-gradient(135deg,hsl(${h} 90% 80%),hsl(${(h + 40) % 360} 75% 60%))`;
@@ -106,6 +108,11 @@ function PoolCard({ c }: { c: Card }) {
               {c.tvl_usd && <> · <span title={prov(c.tvl_usd)}>TVL {usd(c.tvl_usd.value)}</span></>}
               {c.fee_rate && <> · <span title={prov(c.fee_rate)}>fee {(c.fee_rate.value * 100).toFixed(2)}%</span></>}
             </div>
+            <div className="sf-sub">
+              {c.tier && <span className="sf-tier">{c.tier}</span>}
+              {c.tier && <span> · cover {c.cover_tenor || "none"}{c.coverage_cap_usd ? `, max $${c.coverage_cap_usd}` : ""}</span>}
+              {c.devnet_enabled && <span className="sf-live"> · devnet live</span>}
+            </div>
           </div>
         </div>
         <span className={"sf-pill " + kind}>{c.status}</span>
@@ -115,13 +122,13 @@ function PoolCard({ c }: { c: Card }) {
 
       {earn ? (
         <div className="sf-earn" title={prov(earn)}>
-          <span className="l">$1,000 earns, after cover at X = 30%</span>
+          <span className="l">$1,000 earns, after cover at c = 30%{c.cover_tenor ? ` (${c.cover_tenor})` : ""}</span>
           <span className="v" style={{ color: earn.value < 0 ? "#FF9EAD" : "#F2F0FA" }}>
             {(earn.value < 0 ? "−$" : "$") + Math.abs(earn.value).toFixed(2)}<small> /day</small>
           </span>
           {c.net_apr_after_cover && (
             <span className="x">
-              Net APR {["20", "30", "40"].map((x) => c.net_apr_after_cover?.[x] ? `X${x} ${(c.net_apr_after_cover[x].value * 100).toFixed(0)}%` : null).filter(Boolean).join(" · ")}
+              {c.net_apr_after_cover["30"] && `Net APR ${(c.net_apr_after_cover["30"].value * 100).toFixed(0)}%`}
               {c.fee_apr && ` · fee APR ${(c.fee_apr.value * 100).toFixed(0)}%`}
             </span>
           )}
@@ -144,10 +151,10 @@ function PoolCard({ c }: { c: Card }) {
             : earn && <span className="sf-flag clean">No flags</span>}
           {c.hot && <span className="sf-flag" title={`heat ${c.heat.toFixed(0)}`}><Fire size={12} />&nbsp;heat {c.heat.toFixed(0)}</span>}
         </div>
-        {earn && (
-          <button className={"sf-cta" + (kind === "ok" ? " go" : "")} disabled title="The Plan screen arrives in M5" aria-label={`Plan ${a} position (coming in M5)`}>
+        {canPlan && (
+          <a className={"sf-cta" + (kind === "ok" ? " go" : "")} href={`#/plan/${c.address}`} aria-label={`Plan ${a} position`}>
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
-          </button>
+          </a>
         )}
       </div>
     </article>
@@ -248,7 +255,7 @@ export function Explore() {
         <span>Powered by CoinGecko API · pool fee and mint data from Solana mainnet accounts</span>
         {last && (
           <span>
-            {last.total} pools · {tab === "hot" ? "sorted by heat" : "sorted by net APR after cover"} · ${last.assumptions.amount_usd.toLocaleString()}, cover {last.assumptions.term_hours}h renewed daily, held {last.assumptions.hold_days} days · scanned {new Date(last.scanned_at).toLocaleTimeString()}
+            {last.total} pools · {tab === "hot" ? "sorted by heat" : "sorted by net APR after cover"} · ${last.assumptions.amount_usd.toLocaleString("en-US")}, cover {last.assumptions.term_hours}h renewed daily, held {last.assumptions.hold_days} days · scanned {new Date(last.scanned_at).toLocaleTimeString("en-US")}
           </span>
         )}
       </div>
