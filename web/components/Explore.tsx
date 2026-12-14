@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { fetchPools, prov, type Card, type PoolsPage, type Tab } from "@/lib/safliq";
-import { PageHead, useApp } from "./Shell";
+import { PageHead } from "./Shell";
 
 const TABS: { id: Tab; label: string; count: string }[] = [
   { id: "all", label: "All", count: "" },
@@ -24,7 +24,6 @@ const FLAG_LABEL: Record<string, string> = {
   "1h net selling": "Net selling",
   no_cohort_windows: "No history",
 };
-const TIER_COLOR: Record<string, string> = { Core: "#7EF0BE", Established: "#C9BEFF", Emerging: "#FFC29E", New: "#FF9EAD" };
 const shortFlag = (f: string) => FLAG_LABEL[f] ?? (f.length > 22 ? f.slice(0, 21) + "…" : f);
 
 function Fire({ size = 14 }: { size?: number }) {
@@ -120,7 +119,6 @@ function PoolCard({ c }: { c: Card }) {
             <div className="sf-sub">
               <span title={prov(c.age_hours)}>{age(c.age_hours.value)}</span>
               {c.tvl_usd && <> · <span title={prov(c.tvl_usd)}>TVL {usd(c.tvl_usd.value)}</span></>}
-              {c.tier && <> · <span style={{ color: TIER_COLOR[c.tier] ?? "#A9A4C2" }} title={`Tier ${c.tier}: cover ${c.cover_tenor || "not offered"}${c.coverage_cap_usd ? `, max $${c.coverage_cap_usd} per market` : ""} (Calibration)`}>{c.tier}</span></>}
             </div>
           </div>
         </div>
@@ -159,37 +157,6 @@ function PoolCard({ c }: { c: Card }) {
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
           </a>
         )}
-      </div>
-    </article>
-  );
-}
-
-// The demo replay market (CLAUDE.md invariant 7) is not in the mainnet scan;
-// it is shown as the first card, flagged REPLAY, with its source pool and window.
-function ReplayCard({ r }: { r: NonNullable<ReturnType<typeof useApp>["cfg"]>["replay"] & object }) {
-  const [a, b] = pairParts(r.name);
-  const h = hue(a);
-  return (
-    <article className="sf-card">
-      <div className="sf-card-top">
-        <div className="sf-pair">
-          <span className="sf-coins">
-            <span className="a" style={{ background: `linear-gradient(135deg,hsl(${h} 90% 80%),hsl(${(h + 40) % 360} 75% 60%))` }}>{a.slice(0, 1)}</span>
-            <span className="b" style={{ background: b === "USDC" ? "#2775CA" : "#14F195", color: b === "USDC" ? "#fff" : "#0B0712" }}>{b === "USDC" ? "$" : b.slice(0, 1)}</span>
-          </span>
-          <div style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
-            <div className="sf-name">{a} <i>/ {b}</i></div>
-            <div className="sf-sub">Recorded crash · 10-min cover</div>
-          </div>
-        </div>
-        <span className="sf-pill ok">REPLAY</span>
-      </div>
-      <div className="sf-reason" style={{ alignItems: "flex-start", textAlign: "left" }}>
-        <span>Real CoinGecko minute candles of pool {r.pool.slice(0, 4)}…{r.pool.slice(-4)}, {r.start.replace("T", " ").slice(0, 16)} to {r.end.replace("T", " ").slice(0, 16)} UTC, played back in real time. Every other market is live.</span>
-      </div>
-      <div className="sf-foot">
-        <div className="sf-flags"><span className="sf-flag tier">Live on devnet</span><span className="sf-flag">Demo</span></div>
-        <a className="sf-cta go" href={`#/plan/${r.pool}`} aria-label="Open the replay market"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg></a>
       </div>
     </article>
   );
@@ -238,8 +205,6 @@ export function Explore() {
   const cards = pages.flatMap((p) => p.pools);
   const more = !!last && cards.length < last.total;
 
-  const app = useApp();
-  const replay = app.cfg?.replay;
   return (
     <>
       <PageHead title="Explore" faucet walletBtn />
@@ -264,7 +229,6 @@ export function Explore() {
       {error && <div className="sf-error">Could not load pools: {error}</div>}
 
       <div className="sf-grid">
-        {replay && (tab === "all" || tab === "protectable") && !query && <ReplayCard r={replay} />}
         {cards.map((c) => <PoolCard key={c.address} c={c} />)}
         {loading && Array.from({ length: cards.length ? 3 : 6 }, (_, i) => <div key={"s" + i} className="sf-skel" />)}
       </div>

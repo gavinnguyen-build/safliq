@@ -102,3 +102,7 @@ User asked to remove the "Every tier and tenor tested" and "Why our first pricin
 ## 2026-12-14 — UI trims (user request)
 - Predict lists only SOL, cbBTC and JUP; a new token is opened through "Check a new token" and shows as a chip while selected. The range footnote and the "Last rounds" box are removed; unclaimed winnings and refunds show as one "To claim" card with a Claim button. Explore "Load more" (21 per click). Vault header sfLP price pill removed.
 - The REPLAY banner becomes a compact "REPLAY · cNFTs / SOL · 2026-09-29" tag on the replay Plan page, linking to the pool on GeckoTerminal with the pool and time range in its tooltip; replay rows in Positions keep their REPLAY tag. Reason: the user asked to remove the banner; CLAUDE.md invariant 7 requires the replay to stay labeled with its source pool and time range, so the label is kept in the smallest form.
+
+## 2026-12-14 — Explore card trims (user request)
+- The REPLAY demo card is no longer listed in Explore. The replay market still exists and keeps its REPLAY label with source pool and window on its plan page and in Positions (invariant 7); it is reached by direct link (#/plan/H3ET…).
+- Pool cards no longer show the tier in the subtitle (tier stays on the plan page and in Calibration). The 24h change sits on its own row above the sparkline instead of overlapping it.

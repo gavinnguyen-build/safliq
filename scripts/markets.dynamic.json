@@ -11,5 +11,31 @@
     "predict": false,
     "dynamic": true,
     "added_at": "2026-12-14T08:39:07Z"
+  },
+  {
+    "symbol": "tCALYPSO",
+    "mirrors": "CALYPSO",
+    "mainnet_pool": "CGYimoYQUVTpcQ8bpsag2nyHdUHEJnxvr2XDtyRb5SBN",
+    "mainnet_mint": "HSvdX4Z7UfMDcPtVZQtMNSDqchJqs6FAygCXuHCkpump",
+    "decimals": 6,
+    "tier": 0,
+    "max_tenor_secs": 3600,
+    "max_coverage_usd": 0,
+    "predict": false,
+    "dynamic": true,
+    "added_at": "2026-12-14T09:21:17Z"
+  },
+  {
+    "symbol": "tWEIGHTS",
+    "mirrors": "WEIGHTS",
+    "mainnet_pool": "4E7DeYUKq2mVe2Z3v3hQ4snLcQrwH8B1VV6vgkHNPFqD",
+    "mainnet_mint": "9vv3fTog9tHyUV14QyxoRf1zT8WaerH7pLfCbYj6pump",
+    "decimals": 6,
+    "tier": 0,
+    "max_tenor_secs": 3600,
+    "max_coverage_usd": 0,
+    "predict": false,
+    "dynamic": true,
+    "added_at": "2026-12-14T10:53:34Z"
   }
 ]

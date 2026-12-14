@@ -168,8 +168,60 @@
       ],
       "seed_position": "5EZsykf8B2RVryz9Xt3DFfmxffY7zg148dvwe5QE2aV9",
       "market": "HeeGdgfDDDXEcP5uVaHoWbeQP6YGFthS2m7j9G939BtK"
+    },
+    "tCALYPSO": {
+      "mirrors": "CALYPSO",
+      "mainnet_pool": "CGYimoYQUVTpcQ8bpsag2nyHdUHEJnxvr2XDtyRb5SBN",
+      "mainnet_mint": "HSvdX4Z7UfMDcPtVZQtMNSDqchJqs6FAygCXuHCkpump",
+      "decimals": 6,
+      "tier": 0,
+      "max_tenor_secs": 3600,
+      "max_coverage_usd": 0,
+      "replay": false,
+      "predict": false,
+      "dynamic": true,
+      "test_mint": "6MkuGnnqydrHegCDAYorntReVTzAE2YhGp4AR1NUvLxA",
+      "created_price_usd": 0.0006754780543474838,
+      "created_price_source": "/onchain/simple/networks/solana/token_price/So11111111111111111111111111111111111111112,JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN,cbbtcf3aa214zXHbiAZQwf4122FBYbraNdFqgw4iMij,7jHGjfwer6d7eMjvPuHJdxpRxsQk7TDZ7BxVyHEFpump,2eqFvLZTCUNxNPSKVdcpjFPuudvP44fHSQVJHyVgETCH,HSvdX4Z7UfMDcPtVZQtMNSDqchJqs6FAygCXuHCkpump",
+      "created_price_as_of": "2026-12-14T09:21:22.580Z",
+      "minted": true,
+      "lb_pair": "8HMzdBXVNa2m3pLdtCoX7Gh2UAUn8855rckDheQvcrKb",
+      "active_id": -917,
+      "bin_arrays": [
+        -15,
+        -14,
+        -13
+      ],
+      "seed_position": "HHDeJwbNL5kWnM9at6PX3R3UmsDkzSXnjKsHv9kXakSp",
+      "market": "9rPbQFd78mqkJq6cuX8mBjp9FE54Tiyo4iXQqt5NLzp3"
+    },
+    "tWEIGHTS": {
+      "mirrors": "WEIGHTS",
+      "mainnet_pool": "4E7DeYUKq2mVe2Z3v3hQ4snLcQrwH8B1VV6vgkHNPFqD",
+      "mainnet_mint": "9vv3fTog9tHyUV14QyxoRf1zT8WaerH7pLfCbYj6pump",
+      "decimals": 6,
+      "tier": 0,
+      "max_tenor_secs": 3600,
+      "max_coverage_usd": 0,
+      "replay": false,
+      "predict": false,
+      "dynamic": true,
+      "test_mint": "DiTyrCubnguRG2Eppv5KaG9hHaLepk1UuDzaB3SgEekJ",
+      "created_price_usd": 0.00035411227124525007,
+      "created_price_source": "/onchain/simple/networks/solana/token_price/So11111111111111111111111111111111111111112,JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN,cbbtcf3aa214zXHbiAZQwf4122FBYbraNdFqgw4iMij,7jHGjfwer6d7eMjvPuHJdxpRxsQk7TDZ7BxVyHEFpump,2eqFvLZTCUNxNPSKVdcpjFPuudvP44fHSQVJHyVgETCH,HSvdX4Z7UfMDcPtVZQtMNSDqchJqs6FAygCXuHCkpump,9vv3fTog9tHyUV14QyxoRf1zT8WaerH7pLfCbYj6pump",
+      "created_price_as_of": "2026-12-14T10:53:41.422Z",
+      "minted": true,
+      "lb_pair": "GyRGZ3q7FuGiKsh33Uh1fWGoJPNhvFZmsaEFMH8MRjwy",
+      "active_id": -998,
+      "bin_arrays": [
+        -16,
+        -15,
+        -14
+      ],
+      "seed_position": "FDFHjKtSRi5LP5omKbHz5LVNChXkDRYz7ccwGk3bjnjw",
+      "market": "8HveKtGC9mx1NptmMTBgxfv6RzvVKCX5mSPjWRjhPWT8"
     }
   },
   "lookup_table": "HTeq83A1ukSmj6kcdfuurb7Ee5gFZEq34yaSNvczXz8o",
-  "lookup_table_extended": 46
+  "lookup_table_extended": 58
 }
