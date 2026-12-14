@@ -66,6 +66,9 @@ func main() {
 	}
 	s := &api.Server{Deps: d, Sample: sample, Options: market.DefaultScanOptions(), Refresh: 5 * time.Minute, Usage: api.LoadUsage(filepath.Join("data", "coingecko_usage.json")),
 		CalibrationPath: env("CALIBRATION_FILE", filepath.Join("data", "calibration_v3.json")), Log: log, V3: v3}
+	if v3.Keeper != nil {
+		v3.Keeper.NewTokenCandidates = s.NewTokenCandidates
+	}
 	go s.Run(ctx)
 	if v3.Keeper != nil && env("KEEPER", "on") == "on" {
 		go v3.Keeper.Run(ctx)

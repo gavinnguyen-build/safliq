@@ -49,6 +49,8 @@ type Mint struct {
 	Extensions      []uint16  `json:"extensions"`
 	TransferFee     bool      `json:"transfer_fee"`
 	TransferHook    bool      `json:"transfer_hook"`
+	Supply          uint64    `json:"supply"`   // raw units, at offset 36
+	Decimals        uint8     `json:"decimals"` // offset 44
 	Source          string    `json:"source"`
 	AsOf            time.Time `json:"as_of"`
 }
@@ -116,6 +118,7 @@ func ParseMint(owner solana.PublicKey, data []byte) (Mint, error) {
 	if data[45] != 1 {
 		return r, fmt.Errorf("mint is not initialized")
 	}
+	r.Supply, r.Decimals = binary.LittleEndian.Uint64(data[36:44]), data[44]
 	var err error
 	if r.MintAuthority, err = coption(data[0:36]); err != nil {
 		return r, fmt.Errorf("mint_authority: %w", err)

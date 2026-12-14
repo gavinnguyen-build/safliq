@@ -62,3 +62,8 @@ Explore, Plan, Positions, Vault, Calibration rebuilt against `Safliq UI UX.html`
 
 ## 2026-12-14 — UI v2 from the updated design file
 Rebuilt all six screens against `Safliq UI UX (1).html` (adds a Predict screen). New API: `/api/rounds` returns per-token 60-minute price series and 24h change from CoinGecko. Checked: `tsc` clean, `go vet` + build OK, API restarted, every page screenshotted with no page errors; README screenshots refreshed. Deviations from the design are logged in decisions.md.
+
+## 2026-12-14 — New-token Predict
+- Backend: `market.CheckNewToken` (hard blocks + floor, every number sourced), keeper new-token set (hourly pick from the scan, user add, re-check at each open), `GET /api/predict/check`, `POST /api/predict/add`, `/api/rounds` returns `new_tokens` and the supply of new-token rounds.
+- Web: Predict shows majors then "New tokens", new-token rounds in market cap, and a "Check a new token" box.
+- Ran: go build/vet/test (keeper, market, chain, pricing ok); `/api/predict/check` live: BROK eligible (mcap $1.12M fdv, vol $1.75M), CALYPSO eligible ($673k), BEAT not ($331k < $500k), a fake BROK not. The keeper picked TWO, BROK, CALYPSO and opened their 08:30 UTC rounds on devnet next to SOL and cbBTC (BROK ranges $848K–$1.52M).

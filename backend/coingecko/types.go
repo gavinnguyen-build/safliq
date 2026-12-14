@@ -87,6 +87,7 @@ type Pool struct {
 	QuoteTokenLiquidityUSD Num `json:"quote_token_liquidity_usd"`
 
 	FDVUSD         Num      `json:"fdv_usd"`
+	MarketCapUSD   Num      `json:"market_cap_usd"` // base token; null for many tokens (checked live 2026-12-14)
 	PriceChangePct Window   `json:"price_change_percentage"`
 	Transactions   TxWindow `json:"transactions"`
 	VolumeUSD      Window   `json:"volume_usd"`

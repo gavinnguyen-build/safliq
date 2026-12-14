@@ -113,8 +113,15 @@ export type Round = {
 };
 export type Bet = { Address: string; Owner: string; Round: string; Range: number; Amount: number; Claimed: boolean; Bot: boolean };
 export type Settlement = { price_usd: number; dead: boolean; source: string; sources_checked?: string[]; evidence?: string; as_of: string; [k: string]: unknown };
-export type RoundMeta = { round: string; mint: string; symbol: string; open_ts: number; p_ref_usd: number; sigma_15m: number; edges_usd: number[]; range_source: string; range_as_of: string; settlement?: Settlement };
-export type PredictToken = { price?: number; close_60m?: number[]; last_ts?: number; change_24h?: number; source?: string; as_of?: string; error?: string };
+export type RoundMeta = { round: string; mint: string; symbol: string; open_ts: number; p_ref_usd: number; sigma_15m: number; edges_usd: number[]; range_source: string; range_as_of: string; settlement?: Settlement; kind?: "core" | "new"; supply?: Num };
+export type PredictToken = { price?: number; close_60m?: number[]; last_ts?: number; change_24h?: number; source?: string; as_of?: string; error?: string; kind?: "core" | "new"; mint?: string; supply?: Num };
+// New-token Predict check (backend market.TokenCheck).
+export type TokenCheck = {
+  mint: string; symbol: string; name: string; eligible: boolean; reasons?: string[]; blocks?: { code: string; reason: string; source: string }[];
+  market_cap_usd?: Num; market_cap_kind?: string; volume_24h_usd?: Num; age_hours?: Num; price_usd?: Num; supply?: Num; mint_authority: boolean;
+  ref_pool?: string; thresholds: Record<string, number>; as_of: string;
+};
+export type NewToken = { mint: string; symbol: string; added_at: string; added_by: string; check: TokenCheck };
 export type RoundRow = { round: Round; meta?: RoundMeta; total: number; implied: number[]; bot_stake: number[]; my_bets?: Bet[]; source: string };
 
 export type CoverAcc = {
@@ -134,7 +141,9 @@ export const v3 = {
   plan: (pool: string, amount: number, c_bps: number, hold_days = 7) =>
     call<PlanResp>("/api/plan", { method: "POST", body: JSON.stringify({ pool, amount, c_bps, hold_days }) }),
   submit: (quote_id: string, tx: string) => call<{ signature: string }>("/api/submit", { method: "POST", body: JSON.stringify({ quote_id, tx }) }),
-  rounds: (owner?: string) => call<{ rounds: RoundRow[]; tokens?: Record<string, PredictToken>; as_of: string; keeper_last_tick?: string; keeper_error?: string }>("/api/rounds?limit=40" + (owner ? `&owner=${owner}` : "")),
+  rounds: (owner?: string) => call<{ rounds: RoundRow[]; tokens?: Record<string, PredictToken>; new_tokens?: NewToken[] | null; as_of: string; keeper_last_tick?: string; keeper_error?: string }>("/api/rounds?limit=120" + (owner ? `&owner=${owner}` : "")),
+  predictCheck: (q: string) => call<{ check: TokenCheck; in_play: boolean; slot_free?: boolean; symbol?: string }>(`/api/predict/check?q=${encodeURIComponent(q)}`),
+  predictAdd: (mint: string) => call<{ check: TokenCheck; added: boolean }>("/api/predict/add", { method: "POST", body: JSON.stringify({ mint }) }),
   positions: (owner: string) => call<{ covers: PositionRow[] | null; as_of: string; price_error?: string }>(`/api/positions?owner=${owner}`),
   vault: () => call<VaultResp>("/api/vault"),
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -142,6 +151,8 @@ export const v3 = {
 };
 
 export const fmtUsd = (v: number, d = 2) => (v < 0 ? "−" : "") + "$" + Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
+// Compact USD for market caps: $1.12M, $673K.
+export const fmtCap = (v: number) => "$" + (v >= 1e9 ? (v / 1e9).toFixed(2) + "B" : v >= 1e6 ? (v / 1e6).toFixed(v >= 1e7 ? 1 : 2) + "M" : v >= 1e3 ? (v / 1e3).toFixed(0) + "K" : v.toFixed(0));
 export const fmtPct = (v: number, d = 1) => (v < 0 ? "−" : "") + Math.abs(v * 100).toFixed(d) + "%";
 export const fmtPx = (v: number) => (v >= 1000 ? v.toLocaleString("en-US", { maximumFractionDigits: 0 }) : v >= 1 ? v.toFixed(3) : v.toPrecision(4));
 export const usdc = (micro: number) => micro / 1e6;

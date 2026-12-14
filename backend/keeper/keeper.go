@@ -64,16 +64,21 @@ func LoadDeployment(path string) (*Deployment, error) {
 // RoundMeta is what the keeper knows about a round beyond the chain: how
 // its ranges and price were computed, with sources.
 type RoundMeta struct {
-	Round       string             `json:"round"`
-	Mint        string             `json:"mint"`
-	Symbol      string             `json:"symbol"`
-	OpenTS      int64              `json:"open_ts"`
-	PRefUSD     float64            `json:"p_ref_usd"`
-	Sigma15     float64            `json:"sigma_15m"`
-	EdgesUSD    [7]float64         `json:"edges_usd"`
-	RangeSource string             `json:"range_source"`
-	RangeAsOf   time.Time          `json:"range_as_of"`
-	Settle      *market.Settlement `json:"settlement,omitempty"`
+	Round       string     `json:"round"`
+	Mint        string     `json:"mint"`
+	Symbol      string     `json:"symbol"`
+	OpenTS      int64      `json:"open_ts"`
+	PRefUSD     float64    `json:"p_ref_usd"`
+	Sigma15     float64    `json:"sigma_15m"`
+	EdgesUSD    [7]float64 `json:"edges_usd"`
+	RangeSource string     `json:"range_source"`
+	RangeAsOf   time.Time  `json:"range_as_of"`
+	// Kind is "core" (SPEC 6A thresholds) or "new" (new-token Predict,
+	// decisions.md 2026-12-14). New-token rounds are shown as market cap:
+	// price x Supply, the mainnet mint's supply at open.
+	Kind   string             `json:"kind,omitempty"`
+	Supply *market.Sourced    `json:"supply,omitempty"`
+	Settle *market.Settlement `json:"settlement,omitempty"`
 }
 
 type Keeper struct {
@@ -87,7 +92,13 @@ type Keeper struct {
 	Dir    string         // data dir for rounds.json and settlements.json
 	Replay *market.Replay // DEMO_MODE only (SPEC 12)
 
+	// NewTokenCandidates proposes mints for new-token Predict (the API's
+	// Explore scan). Nil: no new tokens.
+	NewTokenCandidates func() []string
+
 	mu          sync.Mutex
+	newTokens   map[string]*NewToken // by mint
+	lastNewScan time.Time
 	rounds      map[string]*RoundMeta
 	settlements map[string]*market.Settlement // "market:expiry"
 	lastPrice   time.Time
@@ -97,7 +108,7 @@ type Keeper struct {
 
 func New(r *rpc.Client, deps *market.Deps, dep *Deployment, oracle, bot solana.PrivateKey, dir string, log *slog.Logger) *Keeper {
 	k := &Keeper{RPC: r, Deps: deps, Dep: dep, Addr: onchain.Derive(solana.MustPublicKeyFromBase58(dep.ProgramID)), Oracle: oracle, Bot: bot, Log: log, Dir: dir,
-		rounds: map[string]*RoundMeta{}, settlements: map[string]*market.Settlement{}}
+		rounds: map[string]*RoundMeta{}, settlements: map[string]*market.Settlement{}, newTokens: map[string]*NewToken{}}
 	k.load()
 	return k
 }
@@ -109,6 +120,9 @@ func (k *Keeper) load() {
 	if b, err := os.ReadFile(filepath.Join(k.Dir, "settlements.json")); err == nil {
 		_ = json.Unmarshal(b, &k.settlements)
 	}
+	if b, err := os.ReadFile(filepath.Join(k.Dir, "newtokens.json")); err == nil {
+		_ = json.Unmarshal(b, &k.newTokens)
+	}
 }
 
 func (k *Keeper) save() {
@@ -116,6 +130,8 @@ func (k *Keeper) save() {
 	_ = os.WriteFile(filepath.Join(k.Dir, "rounds.json"), b, 0o644)
 	b, _ = json.MarshalIndent(k.settlements, "", " ")
 	_ = os.WriteFile(filepath.Join(k.Dir, "settlements.json"), b, 0o644)
+	b, _ = json.MarshalIndent(k.newTokens, "", " ")
+	_ = os.WriteFile(filepath.Join(k.Dir, "newtokens.json"), b, 0o644)
 }
 
 // RoundMeta returns the stored meta of a round, if any.
@@ -159,6 +175,9 @@ func (k *Keeper) Tick(ctx context.Context) error {
 		} else {
 			k.lastPrice = time.Now()
 		}
+	}
+	if err := k.refreshNewTokens(ctx); err != nil {
+		errs = append(errs, err)
 	}
 	if err := k.openRounds(ctx); err != nil {
 		errs = append(errs, err)
@@ -250,40 +269,74 @@ func (k *Keeper) openRounds(ctx context.Context) error {
 	if now-open < 75 || now-open > 600 {
 		return nil // wait for the candles before open to close; never open late
 	}
+	var errs []error
 	for _, m := range k.predictTokens() {
-		mint := solana.MustPublicKeyFromBase58(m.MainnetMint)
-		r := k.Addr.Round(mint, open)
-		ok, _, err := k.exists(ctx, r)
-		if err != nil {
-			return err
+		if err := k.openRound(ctx, open, m.MainnetMint, m.Mirrors, "core"); err != nil {
+			errs = append(errs, err)
 		}
-		if ok {
-			continue
+	}
+	for _, t := range k.NewTokens() {
+		if err := k.openRound(ctx, open, t.Mint, t.Symbol, "new"); err != nil {
+			// A new token's failure never blocks the others.
+			k.Log.Warn("predict new token", "token", t.Symbol, "err", err)
 		}
-		elig, _, err := k.Deps.PredictEligible(ctx, m.MainnetMint)
+	}
+	if len(errs) > 0 {
+		return fmt.Errorf("%v", errs)
+	}
+	return nil
+}
+
+func (k *Keeper) openRound(ctx context.Context, open int64, mintStr, symbol, kind string) error {
+	mint := solana.MustPublicKeyFromBase58(mintStr)
+	r := k.Addr.Round(mint, open)
+	ok, _, err := k.exists(ctx, r)
+	if err != nil {
+		return err
+	}
+	if ok {
+		return nil
+	}
+	var supply *market.Sourced
+	if kind == "core" {
+		elig, _, err := k.Deps.PredictEligible(ctx, mintStr)
 		if err != nil {
-			return fmt.Errorf("eligibility %s: %w", m.Mirrors, err)
+			return fmt.Errorf("eligibility %s: %w", symbol, err)
 		}
 		if !elig {
-			k.Log.Info("predict: token not eligible this round", "token", m.Mirrors)
-			continue
+			k.Log.Info("predict: token not eligible this round", "token", symbol)
+			return nil
 		}
-		pref, sig, edges, src, err := k.Deps.RoundRanges(ctx, m.MainnetMint, open)
+	} else {
+		// Re-checked at every open: hard blocks and the new-token floor.
+		c, err := k.Deps.CheckNewToken(ctx, mintStr)
 		if err != nil {
-			return fmt.Errorf("ranges %s: %w", m.Mirrors, err)
+			return fmt.Errorf("check %s: %w", symbol, err)
 		}
-		var e [7]uint64
-		for i, x := range edges {
-			e[i] = scale(x)
+		if !c.Eligible || c.Supply == nil {
+			k.dropNewToken(mintStr, c.Reasons)
+			return nil
 		}
-		if err := Send(ctx, k.RPC, k.Oracle, []solana.Instruction{onchain.InitRound(k.Addr, k.Oracle.PublicKey(), mint, open, e)}, nil); err != nil {
-			return fmt.Errorf("init_round %s: %w", m.Mirrors, err)
-		}
-		k.mu.Lock()
-		k.rounds[r.String()] = &RoundMeta{Round: r.String(), Mint: m.MainnetMint, Symbol: m.Mirrors, OpenTS: open, PRefUSD: pref, Sigma15: sig, EdgesUSD: edges, RangeSource: src, RangeAsOf: time.Now().UTC()}
-		k.mu.Unlock()
-		k.Log.Info("round opened", "token", m.Mirrors, "round", r, "p_ref", pref)
+		supply = c.Supply
 	}
+	pref, sig, edges, src, err := k.Deps.RoundRanges(ctx, mintStr, open)
+	if err != nil {
+		return fmt.Errorf("ranges %s: %w", symbol, err)
+	}
+	var e [7]uint64
+	for i, x := range edges {
+		e[i] = scale(x)
+		if e[i] == 0 || (i > 0 && e[i] <= e[i-1]) {
+			return fmt.Errorf("ranges %s: price %.3g is below the onchain scale", symbol, x)
+		}
+	}
+	if err := Send(ctx, k.RPC, k.Oracle, []solana.Instruction{onchain.InitRound(k.Addr, k.Oracle.PublicKey(), mint, open, e)}, nil); err != nil {
+		return fmt.Errorf("init_round %s: %w", symbol, err)
+	}
+	k.mu.Lock()
+	k.rounds[r.String()] = &RoundMeta{Round: r.String(), Mint: mintStr, Symbol: symbol, OpenTS: open, PRefUSD: pref, Sigma15: sig, EdgesUSD: edges, RangeSource: src, RangeAsOf: time.Now().UTC(), Kind: kind, Supply: supply}
+	k.mu.Unlock()
+	k.Log.Info("round opened", "token", symbol, "kind", kind, "round", r, "p_ref", pref)
 	return nil
 }
 

@@ -369,3 +369,16 @@ input[type=range] { accent-color: var(--brand); width: 100%; }
 .sf-rng:not(.head):hover { background: #120c24; }
 .sf-lastr { display: grid; grid-template-columns: auto 1fr auto; gap: 14px; align-items: center; padding: 12px 22px; border-top: 1px solid #1a1430; font-size: 13px; }
 .sf-lastr > span:nth-child(2) { text-align: center; }
+
+/* New-token Predict: chip divider and token check (decisions.md 2026-12-14) */
+.sf-tokdiv { display: flex; align-items: center; padding: 0 6px 0 10px; font-size: 12px; color: var(--muted); border-left: 1px solid var(--line); margin-left: 4px; }
+.sf-check { display: flex; flex-direction: column; gap: 12px; padding: 14px 18px; border-radius: 16px; border: 1px solid var(--line); background: var(--card); }
+.sf-checkbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.sf-checkbar input { flex: 1; min-width: 220px; height: 38px; padding: 0 14px; border-radius: 10px; border: 1px solid #2e2350; background: #0f0a1f; color: var(--text); font: 400 14px Satoshi, sans-serif; }
+.sf-checkbar input:focus { outline: none; border-color: var(--brand); }
+.sf-checkbar .sf-mini { margin-right: 0; }
+.sf-ckres { display: flex; flex-direction: column; gap: 8px; padding-top: 12px; border-top: 1px solid #1a1430; }
+.sf-ckrow { display: flex; justify-content: space-between; gap: 16px; font-size: 13px; color: #a9a4c2; max-width: 520px; }
+.sf-ckrow .ok { color: #7ef0be; font-weight: 600; }
+.sf-ckrow .no { color: #ff9ead; font-weight: 600; }
+.sf-ckrow .warn { color: #ffd27a; font-weight: 600; }

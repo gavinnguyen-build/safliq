@@ -73,6 +73,8 @@ func (s *Server) RoutesV3(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/plan", s.plan)
 	mux.HandleFunc("POST /api/submit", s.submit)
 	mux.HandleFunc("GET /api/rounds", s.roundsList)
+	mux.HandleFunc("GET /api/predict/check", s.predictCheck)
+	mux.HandleFunc("POST /api/predict/add", s.predictAdd)
 	mux.HandleFunc("GET /api/positions", s.positions)
 	mux.HandleFunc("GET /api/vault", s.vault)
 	mux.HandleFunc("GET /api/route", s.route)
@@ -587,7 +589,7 @@ func (s *Server) roundsList(w http.ResponseWriter, r *http.Request) {
 		out = append(out, map[string]any{"round": x, "meta": k.Meta(x.Address.String()), "total": total, "implied": implied, "bot_stake": botStake, "my_bets": myBets,
 			"source": "devnet program account " + x.Address.String()})
 	}
-	writeJSON(w, map[string]any{"rounds": out, "tokens": s.predictTokenSeries(r.Context(), rs), "as_of": time.Now().UTC(), "keeper_last_tick": k.LastTick, "keeper_error": k.LastErr})
+	writeJSON(w, map[string]any{"rounds": out, "tokens": s.predictTokenSeries(r.Context(), rs), "new_tokens": k.NewTokens(), "as_of": time.Now().UTC(), "keeper_last_tick": k.LastTick, "keeper_error": k.LastErr})
 }
 
 // predictTokenSeries: for each Predict token, the last 60 one-minute closes
@@ -638,7 +640,11 @@ func (s *Server) predictTokenSeries(ctx context.Context, rs []onchain.Round) map
 				hour = append(hour, closes[i])
 			}
 		}
-		row := map[string]any{"price": last, "close_60m": hour, "last_ts": ts[len(ts)-1], "source": prov.Source, "as_of": prov.AsOf}
+		row := map[string]any{"price": last, "close_60m": hour, "last_ts": ts[len(ts)-1], "source": prov.Source, "as_of": prov.AsOf, "kind": m.Kind, "mint": m.Mint}
+		if m.Supply != nil {
+			// New tokens are shown as market cap: price x mainnet mint supply.
+			row["supply"] = m.Supply
+		}
 		if dayAgo > 0 && ts[len(ts)-1]-ts[0] >= 86400-600 {
 			row["change_24h"] = last/dayAgo - 1
 		}
