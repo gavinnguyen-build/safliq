@@ -74,3 +74,8 @@ Rebuilt all six screens against `Safliq UI UX (1).html` (adds a Predict screen).
 - Ran: BROK/SOL (APARbQ…) mirrored as tBROK (pool 2r2ARq…, market HeeGdg…) in 65 s after one 429 retry; deployer spent 0.116 SOL. Add LP on tBROK: being verified.
 - Verified Add LP on the on-demand tBROK pool: `scripts/e2e.ts` (swap 6dQqQ6…, LP 2FLn99…, position 6vbd1e…) and the same flow in Chrome with the demo wallet ("Swapped half into BROK", "Position added (no cover)"). BROK was "Cover paused" (1h drop > 10%), so no cover was quoted, as designed.
 - Fixed: a single-pool quote no longer stops at the scan's cheap eligibility check, so pools below the cover floor get an LP-only plan (CALYPSO/SOL CGYimo…: fee APR 64%, TVL $31k < $50k, no cover). Add shows "Not enough tUSDC" above the wallet balance.
+
+## 2026-12-14 — Demo video
+- `docs/video/safliq-demo.mp4` (2:39, 1440x900, H.264 + AAC): recorded from the live app on devnet with puppeteer screencasts, narration by macOS `say` (Evan), captions and a cursor drawn by an injected overlay. Script: `docs/video/narration.json`, `record.mjs`, `assemble.sh` (paths point at the local scratch folder).
+- Real devnet transactions on camera: a $10 SOL bet; Enable on devnet for CALYPSO/SOL (CGYimo…, 0.116 SOL); LP-only Add on it; Add with 30% cover on the replay market. The Positions shot shows the earlier replay cover Paid $3.48.
+- Found while recording: a second replay cover inside the 10-minute window is refused by the program with MarketCapacity (0x177b), as designed: the replay market caps coverage at $100 and one $90 cover was still active.

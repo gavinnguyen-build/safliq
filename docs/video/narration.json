@@ -1,0 +1,13 @@
+[
+  {"id": "01-explore", "text": "Safliq is one place to trade around a Solana token on Meteora D L M M. Predict where it goes, L P it in one click, and cover that L P. Every number is live mainnet data from the CoinGecko onchain A P I. Hover any number to see the endpoint and when it was fetched. Funds and transactions run on Solana devnet."},
+  {"id": "02-tabs", "text": "Pools are ranked by net A P R after cover. Hard blocks are absolute: a honeypot, a freeze authority, a transfer fee or a transfer hook never gets a quote."},
+  {"id": "03-predict", "text": "Predict runs fifteen minute rounds. The ranges come from the last day's volatility on CoinGecko minute candles, and settlement is a five minute T WAP, never a single tick. Winners split eighty percent of the losing side. Twenty percent goes to the cover vault. Our demo bettor is always tagged BOT."},
+  {"id": "04-newtoken", "text": "New tokens work too. Type any symbol or mint. Safliq checks the hard blocks, market cap, volume and age, each with its source. BEAT is below the five hundred thousand dollar market cap floor, so it is refused. BROK launched two days ago and passes, so you predict its market cap."},
+  {"id": "05-enable", "text": "L P works on any pool that passes the hard blocks, new meme pairs included. This pool has no devnet copy yet. One click creates a test token and a devnet pool at the mainnet price."},
+  {"id": "06-add", "text": "A minute later it is live. Add swaps half the deposit into the token and opens a Spot position. This pool is below the cover floor, so it is L P only, and that is said up front."},
+  {"id": "07-replay", "text": "For the demo, one flagged market replays a real crash: the C N F Ts pool on September twenty ninth, real CoinGecko candles played back in real time. You choose how much of your loss is covered, up to thirty percent. One click swaps, opens the position and buys cover. Our backend re-checks the price and co-signs."},
+  {"id": "08-positions", "text": "The coverage is locked in the vault at purchase. The payout is a share of your real loss below entry. This earlier replay cover settled on the recorded fifteen minute T WAP, and paid three dollars forty eight."},
+  {"id": "09-vault", "text": "Underwriters deposit into one vault. It earns premiums and the Predict rake, never locks more than thirty percent of its value, and subsidies only ever come from the rake."},
+  {"id": "10-calibration", "text": "Cover tenors are validated, not guessed. Each tier was fit before December sixth and tested once on the week after. Established failed, so it gets no cover, and L P stays open."},
+  {"id": "11-end", "text": "Safliq. Long tail liquidity, priced from CoinGecko, settled on Solana."}
+]
