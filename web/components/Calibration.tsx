@@ -55,10 +55,8 @@ export function Calibration() {
   const [c, setC] = useState<any>();
   const [err, setErr] = useState("");
   const [tier, setTier] = useState("Core");
-  const [cover, setCover] = useState<number | null>(null);
   useEffect(() => {
     v3.calibration().then(setC, (e) => setErr((e as Error).message));
-    v3.vault().then((v) => setCover(v.coverage_ratio), () => setCover(null));
   }, []);
   const res: any[] = useMemo(() => c?.results ?? [], [c]);
   // A tier's row: its tenor in force, or (no cover) its longest tested tenor.
@@ -121,52 +119,6 @@ export function Calibration() {
         </>
       )}
 
-      {c && (
-        <>
-          <section className="sf-box">
-            <h2>Every tier and tenor tested</h2>
-            <div style={{ overflowX: "auto" }}>
-              <table className="sf-hist">
-                <thead><tr><th>Tier</th>{["1h", "6h", "12h", "24h"].map((t) => <th key={t} className="r">{t}</th>)}<th className="r">In force</th></tr></thead>
-                <tbody>
-                  {TIERS.map((t) => {
-                    const d = c.tenor_by_tier?.[t] ?? {};
-                    return (
-                      <tr key={t}>
-                        <td><b>{t}</b></td>
-                        {["1h", "6h", "12h", "24h"].map((tn) => {
-                          const x = res.find((y) => y.tier === t && y.tenor === tn);
-                          return <td key={tn} className="r" style={{ color: !x ? "#4A4466" : x.pass ? "#6EE7B0" : "#FF9EAD" }} title={x ? `${x.sold.windows.toLocaleString("en-US")} windows · ${x.pass ? "pass" : x.why}` : "Above the tier's maximum tenor: not tested"}>{x ? x.sold.loss_ratio.toFixed(2) : "—"}</td>;
-                        })}
-                        <td className="r" title={d.coverage_cap_usd ? `Capped at $${d.coverage_cap_usd} per market (fewer than 10 test pools)` : ""}>
-                          <span className={"sf-status " + (d.tenor_sec ? "ok" : "na")}>{d.tenor_sec ? `${d.tenor}${d.coverage_cap_usd ? ` · $${d.coverage_cap_usd} cap` : ""}` : "No cover"}</span>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-            <span className="sf-src" style={{ padding: "0 24px 18px", display: "block" }}>
-              One out-of-sample test, run once: fit on outcomes known before {new Date(c.split).toUTCString().slice(5, 16)}, tested on windows from {new Date(c.split).toUTCString().slice(5, 11)} to {new Date(c.test_end).toUTCString().slice(5, 11)} (exclusive), no model change after seeing the result. Each tier gets its longest passing tenor.
-            </span>
-          </section>
-
-          <section className="sf-box">
-            <h2>Why our first pricing failed, and what fixed it</h2>
-            <table className="sf-kt"><tbody>
-              <tr title={c.v1?.source}><th>v1 · put spread, max loss X</th><td className="bad">Failed: LR {c.v1?.loss_ratio_x20_30_40?.map((x: number) => x.toFixed(2)).join(" / ")} at X = 20/30/40%</td></tr>
-              <tr title={c.v2_pool_level?.source}><th>v2 · pool-level dead rule</th><td>Superseded: {Object.entries(c.v2_pool_level?.tenor_by_tier ?? {}).map(([k, v]) => `${k} ${v}`).join("; ")}</td></tr>
-              <tr><th>v2 · token-level settlement</th><td className="good">In force (above)</td></tr>
-              <tr title="Live, from the devnet vault (SPEC 6.11)"><th>Live vault coverage ratio</th><td>{cover == null ? "—" : (cover >= 100 ? cover.toFixed(0) : cover.toFixed(2)) + "×"}</td></tr>
-            </tbody></table>
-            <span className="sf-src" style={{ padding: "0 24px 18px", display: "block" }}>
-              Sample: {c.sample?.pools?.toLocaleString("en-US")} pools ({c.sample?.range}; plus {c.sample?.extra_pools} from {c.sample?.extra}; plus {c.sample?.core_pools} Core pools), {c.sample?.ever_eligible} ever eligible, {c.sample?.state_windows?.toLocaleString("en-US")} state windows. Settlement: {c.settlement}.
-              {" "}Sources: {(c.sample?.sources ?? []).join(" · ")}. Generated {new Date(c.generated_at).toLocaleString("en-US")} · data/calibration_v3.json.
-            </span>
-          </section>
-        </>
-      )}
     </>
   );
 }

@@ -84,3 +84,6 @@ Each Predict round's account rent is paid by the oracle, and each BOT bet's by t
 - Vault: "Vault coverage" KPI is the SPEC 6.11 ratio; a 3-row health box (free, rake balance, subsidies, SPEC 4.8) sits under Deposit.
 - Calibration: tier selector only; the cell is the tier's tenor in force (or its longest tested tenor if no cover). "Dead windows" is "Windows that paid" (no per-tier dead count exists). The bar band is the real pass rule, not a 0.6–0.9 target. The per tier and tenor table, the v1 story and the live coverage ratio (SPEC 9) stay below.
 - Predict: rounds are labelled by their open time (no invented round numbers). The chart is the reference pool's last 60 one-minute closes from CoinGecko (`/api/rounds` `tokens`), multipliers use the exact parimutuel formula with the user's stake added.
+
+## 2026-12-14 — Calibration: per tier/tenor table and v1 story removed (user decision)
+User asked to remove the "Every tier and tenor tested" and "Why our first pricing failed" sections. The page keeps the tier selector, KPIs, decile chart and "Loss ratio by tier" (with v1 at 1.87). Full per tier/tenor results stay in `data/calibration_v3.json`, `docs/m2/validate-v2-token-2026-12-13.txt` and the README.
