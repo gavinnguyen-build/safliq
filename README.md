@@ -2,8 +2,8 @@
 
 Safliq is one place to trade around a Solana token's price, with three products feeding one vault:
 
-- **Predict.** 15-minute parimutuel rounds on where a token's price closes, across 8 ranges. Losing stakes go 80% to the winners (pro rata) and 20% to the cover vault. If nobody picked the winning range, every bet is refunded.
-- **LP.** One-click Meteora DLMM liquidity: half the deposit is swapped into the token and a Spot position is opened around the price. This works on any pool that passes the owner check and the hard blocks.
+- **Predict.** 15-minute parimutuel rounds on where a token closes, across 8 ranges. Majors (SOL, cbBTC, JUP) are priced in USD; **newly launched tokens** are predicted as **market cap**. Losing stakes go 80% to the winners (pro rata) and 20% to the cover vault. If nobody picked the winning range, every bet is refunded.
+- **LP.** One-click Meteora DLMM liquidity: half the deposit is swapped into the token and a Spot position is opened around the price. This works on any pool that passes the owner check and the hard blocks, new meme pairs included: a pool without a devnet copy gets one on demand (**Enable on devnet**, about a minute).
 - **Cover.** Optional proportional cover on that LP position. At expiry the vault pays a share `c` (1–30%, your choice) of the position's loss below the entry price. The tenor depends on the token's tier, and each tier's tenor was validated out of sample.
 
 Every market number is mainnet data from the **CoinGecko onchain API**. Funds and transactions live on **Solana devnet** (test USDC, test tokens, team-created DLMM pools).
@@ -128,6 +128,11 @@ The Calibration page shows every row, the age-bucket split and a predicted-vs-re
 - **Small Core sample.** Core passed on only 7 test pools, so its coverage is capped at $100 per market.
 - **Devnet pools.** They are team-created and thin, and their prices drift from mainnet because there is deliberately no price-sync bot. Swaps on them are for the transaction flow only.
 
+## New tokens
+
+- **Predict on new tokens.** Up to 6 young tokens have rounds at the same time, next to the majors. A token qualifies when it passes the hard blocks (honeypot flag, freeze authority, transfer fee, transfer hook, unreadable mint) and: market cap ≥ $500k (CoinGecko `market_cap_usd`, else `fdv_usd`), 24h volume ≥ $250k over its SOL/USDC/USDT pools, oldest pool between 1 hour and 7 days old. The keeper picks them every hour from the Explore scan by volume, and anyone can **Check a new token** by symbol or mint on the Predict page and add it while a slot is free. Each token is re-checked at every round open. The ranges are shown as market cap = price × the mainnet mint's supply at open; settlement is the same 5-minute TWAP of the reference pool from CoinGecko. A token whose mint authority is still set is flagged.
+- **LP on new pairs.** Any Explore pool that passes the hard blocks can be enabled on devnet: the backend re-checks it, creates a test mint and a devnet DLMM pool at the mainnet price (CoinGecko), seeds it and registers the market (`POST /api/lp/enable`, `scripts/stage.ts`). Measured cost: 0.116 SOL of devnet SOL per pool; at most 12 on-demand pools. Cover on them follows the same per-quote rules as every pool (tier tenor, eligibility, Cover paused); below the cover floor, Add is LP only. Nobody trades the devnet copies, so the fees shown are expected fees from mainnet volume.
+
 ## Test tokens
 
 | Devnet token | Mirrors (mainnet) | Mainnet pool the market follows | Tier | Cover | Predict |
@@ -137,6 +142,9 @@ The Calibration page shows every row, the age-bucket split and a predicted-vs-re
 | tcbBTC | cbBTC | `7ubS3GccjhQY99AYNKXjNJqnXjaokEdfdV915xnCb96r` (cbBTC/USDC) | Core | 24h, max $100 | yes |
 | tTWO | TWO | `cC5kYKLWpD1nmCwvb8YGtZjqNuyAbe58b8HeuZiAuJV` (TWO/SOL) | Emerging at staging | 6h | no |
 | tcNFTs | cNFTs (REPLAY) | `H3ET4XxhUYyYyxPnuEWqrwfLTDYbUAGL6YC1YdsHXtQj` | replay demo | 10 min | no |
+| tBROK | BROK (on demand) | `APARbQkbrwWGKiihLvJeepgWddVAe9ZFjCt1deXwpZsE` (BROK/SOL) | New | per quote, 1h | yes (new token) |
+
+On-demand pools are listed in `scripts/markets.dynamic.json`.
 
 Addresses of the devnet mints, pools, markets and lookup table are in `deployments/<cluster>.json`. The tier shown in the app is computed live from mainnet data; the on-chain tier only caps the tenor.
 
@@ -172,8 +180,8 @@ npm install && npm run dev      # http://localhost:3000
 Then:
 
 1. Connect a devnet wallet and press **tUSDC +** (faucet).
-2. **Explore → Live on devnet → SOL/USDC → Add with cover.**
-3. **Predict:** pick a range and bet.
+2. **Explore → SOL/USDC → Add with cover**, or open any new pool and press **Enable on devnet**, then **Add**.
+3. **Predict:** pick a range and bet, or **Check a new token** by symbol or mint.
 4. **Positions:** watch the live payout estimate.
 5. **Vault:** deposit as an underwriter.
 6. **Calibration:** see why each tier has its tenor.

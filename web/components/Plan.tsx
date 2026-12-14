@@ -97,6 +97,7 @@ export function PlanPage({ pool }: { pool: string }) {
   const costShare = pl ? ((cov?.premium ?? 0) + pl.entry_cost) / pl.v0_usd : 0;
   const tierInfo = ev?.tier ? app.cfg?.tenor_by_tier[ev.tier] : undefined;
   const isReplay = ev?.status === "Replay demo";
+  const short = app.usdc !== null && amount > app.usdc;
 
   const add = async () => {
     if (!plan?.devnet_market || !app.cfg?.deployment || !wallet.publicKey || !wallet.signTransaction) return;
@@ -307,8 +308,8 @@ export function PlanPage({ pool }: { pool: string }) {
               ) : (
                 <button className="sf-btn" onClick={wallet.publicKey ? add : () => walletModal.setVisible(true)}
                   title={`Two signatures: the swap, then fee + position${coverOn && coverAvail ? " + cover, co-signed by the Safliq quoter" : ""}`}
-                  disabled={wallet.publicKey ? !plan?.devnet_enabled || step !== "idle" || ev?.status === "Blocked" || capped || amount < 10 : false}>
-                  {step === "swap" ? "Swapping…" : step === "lp" ? "Adding position…" : !wallet.publicKey ? "Connect wallet" : "Add"}
+                  disabled={wallet.publicKey ? !plan?.devnet_enabled || step !== "idle" || ev?.status === "Blocked" || capped || amount < 10 || short : false}>
+                  {step === "swap" ? "Swapping…" : step === "lp" ? "Adding position…" : !wallet.publicKey ? "Connect wallet" : short ? "Not enough tUSDC" : "Add"}
                 </button>
               )}
               {result && <a className="sf-src" href={app.explorer(result)} target="_blank" rel="noreferrer">View transaction</a>}

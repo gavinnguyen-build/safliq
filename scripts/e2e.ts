@@ -22,7 +22,7 @@ async function main() {
   const dep: Deployment = JSON.parse(fs.readFileSync(path.join(root, "deployments", `${CLUSTER}.json`), "utf8"));
   const admin = Keypair.fromSecretKey(Uint8Array.from(JSON.parse(fs.readFileSync(path.join(root, ".keys", "deployer.json"), "utf8"))));
   const user = Keypair.generate();
-  await sendAndConfirmTransaction(conn, new Transaction().add(SystemProgram.transfer({ fromPubkey: admin.publicKey, toPubkey: user.publicKey, lamports: 0.2 * LAMPORTS_PER_SOL })), [admin]);
+  await sendAndConfirmTransaction(conn, new Transaction().add(SystemProgram.transfer({ fromPubkey: admin.publicKey, toPubkey: user.publicKey, lamports: Number(process.env.USER_SOL ?? 0.2) * LAMPORTS_PER_SOL })), [admin]);
   await sendAndConfirmTransaction(conn, new Transaction().add(await faucetIx(conn, dep, user.publicKey, BigInt(AMOUNT + 50) * 1_000_000n)), [user]);
   console.log("user", user.publicKey.toBase58());
 
@@ -41,6 +41,13 @@ async function main() {
   lp.tx.sign([user]);
   const wire = Buffer.from(lp.tx.serialize()).toString("base64");
   console.log("lp tx bytes", lp.tx.serialize().length);
+  if (!plan.quote_id) {
+    // No cover: the user's own transaction, no quoter co-signature.
+    const sig = await conn.sendRawTransaction(lp.tx.serialize());
+    await conn.confirmTransaction(sig, "confirmed");
+    console.log("lp (no cover)", sig, "position", lp.position.publicKey.toBase58());
+    return;
+  }
   const res: any = await fetch(`${API}/api/submit`, { method: "POST", body: JSON.stringify({ quote_id: plan.quote_id, tx: wire }) }).then((r) => r.json());
   if (res.error) throw new Error("submit: " + res.error);
   console.log("submit", res.signature, "position", lp.position.publicKey.toBase58());

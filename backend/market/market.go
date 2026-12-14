@@ -189,9 +189,11 @@ func (d *Deps) Build(ctx context.Context, p coingecko.Pool) *View {
 	put("age_hours", v.AgeHours, info.Prov)
 	pp := d.Params
 
-	// Cheap eligibility first: candles are fetched only for pools that can
-	// still be eligible (SPEC 7).
-	if pre := pricing.Ineligible(pp, tvl.V, vol24.V, v.AgeHours, math.Inf(1), v.MarketHrs); len(pre) > 0 {
+	// Cheap eligibility first: in the scan, candles are fetched only for
+	// pools that can still be eligible (SPEC 7). A single-pool quote (Plan)
+	// goes on: LP stays open on every unblocked pool, so it needs P0 and the
+	// LP plan even when cover is unavailable.
+	if pre := pricing.Ineligible(pp, tvl.V, vol24.V, v.AgeHours, math.Inf(1), v.MarketHrs); len(pre) > 0 && ctx.Value(freshKey{}) == nil {
 		v.Ineligible = pre
 		return v
 	}
