@@ -147,10 +147,7 @@ export function Shell() {
 
   const dep = cfg?.deployment;
   useEffect(() => {
-    if (!dep || !wallet.publicKey) {
-      setUsdc(null);
-      return;
-    }
+    if (!dep || !wallet.publicKey) return;
     connection
       .getTokenAccountBalance(usdcAta(dep, wallet.publicKey))
       .then((r) => setUsdc(Number(r.value.amount) / 1e6))
@@ -197,7 +194,7 @@ export function Shell() {
     }
   };
 
-  const ctx: Ctx = { cfg, cfgError, reloadCfg, usdc, refresh: () => setTick((t) => t + 1), toast, sendTx, explorer, faucet, faucetBusy: busy, cluster };
+  const ctx: Ctx = { cfg, cfgError, reloadCfg, usdc: dep && wallet.publicKey ? usdc : null, refresh: () => setTick((t) => t + 1), toast, sendTx, explorer, faucet, faucetBusy: busy, cluster };
 
   return (
     <AppCtx.Provider value={ctx}>

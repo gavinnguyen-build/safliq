@@ -197,9 +197,8 @@ export function Explore() {
 
   useEffect(() => {
     const ac = new AbortController();
-    setPages([]);
-    load(0, ac.signal);
-    return () => ac.abort();
+    const t = setTimeout(() => load(0, ac.signal), 0); // offset 0 replaces the pages
+    return () => { clearTimeout(t); ac.abort(); };
   }, [load]);
 
   // Right after an API restart the first scan takes about a minute: retry

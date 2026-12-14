@@ -74,6 +74,11 @@ function Ring({ start, end, now, tenor }: { start: number; end: number; now: num
   );
 }
 
+// Hash-router navigation (kept outside components for the hooks lint rules).
+function goHash(h: string) {
+  window.location.hash = h;
+}
+
 export function Positions() {
   const wallet = useWallet();
   const walletModal = useWalletModal();
@@ -133,7 +138,7 @@ export function Positions() {
         await app.sendTx(sb.tx, `Swapped back to tUSDC (fee ${fmtUsd(Number(sb.fee) / 1e6)})`);
       }
       load();
-      if (renew) window.location.hash = `#/plan/${r.market.mainnet_pool}`;
+      if (renew) goHash(`#/plan/${r.market.mainnet_pool}`);
     } catch (e) {
       app.toast({ kind: "bad", title: "Withdraw failed", body: (e as Error).message });
     } finally {

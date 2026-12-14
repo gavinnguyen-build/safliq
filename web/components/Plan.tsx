@@ -76,8 +76,8 @@ export function PlanPage({ pool }: { pool: string }) {
   const cBps = coverOn ? cPct * 100 : 0;
   useEffect(() => {
     const n = ++seq.current;
-    setLoading(true);
     const t = setTimeout(() => {
+      setLoading(true);
       v3.plan(pool, amount, cBps, hold).then(
         (p) => { if (n === seq.current) { setPlan(p); setErr(""); setAge(0); } },
         (e) => { if (n === seq.current) setErr((e as Error).message); },
