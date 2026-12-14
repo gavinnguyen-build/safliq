@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { fetchPools, prov, type Card, type PoolsPage, type Tab } from "@/lib/safliq";
 import { PageHead } from "./Shell";
+import { TokenGlyph } from "./TokenLogo";
 
 const TABS: { id: Tab; label: string; count: string }[] = [
   { id: "all", label: "All", count: "" },
@@ -109,9 +110,9 @@ function PoolCard({ c }: { c: Card }) {
       <div className="sf-card-top">
         <div className="sf-pair">
           <span className="sf-coins">
-            <span className="a" style={{ background: grad }}>{a.slice(0, 1)}</span>
+            <span className="a" style={{ background: grad }}><TokenGlyph symbol={a} mint={c.token === a ? c.token_mint : undefined} /></span>
             <span className="b" style={{ background: b === "USDC" ? "#2775CA" : b === "SOL" ? "#14F195" : "#3A3450", color: b === "SOL" ? "#0B0712" : "#fff" }}>
-              {b === "USDC" ? "$" : b.slice(0, 1)}
+              <TokenGlyph symbol={b} mint={c.token === b ? c.token_mint : undefined} />
             </span>
           </span>
           <div style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
@@ -201,6 +202,16 @@ export function Explore() {
     return () => ac.abort();
   }, [load]);
 
+  // Right after an API restart the first scan takes about a minute: retry
+  // every 10 s instead of leaving an error on screen.
+  const warming = /first scan still running/.test(error);
+  useEffect(() => {
+    if (!warming) return;
+    const ac = new AbortController();
+    const t = setInterval(() => load(0, ac.signal), 10_000);
+    return () => { clearInterval(t); ac.abort(); };
+  }, [warming, load]);
+
   const last = pages[pages.length - 1];
   const cards = pages.flatMap((p) => p.pools);
   const more = !!last && cards.length < last.total;
@@ -226,7 +237,9 @@ export function Explore() {
       </div>
 
       {last?.stale_error && <div className="sf-error" style={{ padding: 0 }}>{last.stale_error}</div>}
-      {error && <div className="sf-error">Could not load pools: {error}</div>}
+      {error && (warming
+        ? <div className="sf-empty">Scanning mainnet DLMM pools on CoinGecko… the first scan after a restart takes about a minute. This page retries on its own.</div>
+        : <div className="sf-error">Could not load pools: {error}</div>)}
 
       <div className="sf-grid">
         {cards.map((c) => <PoolCard key={c.address} c={c} />)}

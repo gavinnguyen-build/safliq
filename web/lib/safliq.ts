@@ -102,7 +102,7 @@ export type Eval = {
 export type BuyCoverArgs = import("./tx").BuyCoverArgs;
 
 export type PlanResp = {
-  pool: string; name: string; token: string; eval: Eval; numbers: Record<string, Num>; candles: { source: string; as_of: string };
+  pool: string; name: string; token: string; token_mint?: string; eval: Eval; numbers: Record<string, Num>; candles: { source: string; as_of: string };
   experimental: boolean; devnet_enabled: boolean; rake_error?: string; cover_error?: string;
   devnet_market?: { symbol: string; market: string; lb_pair: string; test_mint: string; decimals: number };
   swap_usdc?: number; safliq_swap_fee_usdc?: number; quote_id?: string; quote_valid_s?: number; buy_cover?: BuyCoverArgs; quoter?: string;
@@ -130,7 +130,7 @@ export type CoverAcc = {
   Address: string; ID: number; Owner: string; Market: string; Position: string; EntryPrice: number; CBps: number; V0: number; Coverage: number;
   Curve: number[]; Premium: number; Subsidy: number; TenorSecs: number; ExpiryTS: number; CreatedAt: number; Status: number; Payout: number;
 };
-export type PositionRow = { cover: CoverAcc; market: { mirrors: string; mainnet_pool: string; test_mint: string; lb_pair: string }; settlement?: Settlement; current_payout_usdc?: Num; current_price_usd?: Num; series?: { from: number; to: number; close: number[]; source: string; as_of: string } };
+export type PositionRow = { cover: CoverAcc; market: { mirrors: string; mainnet_pool: string; mainnet_mint?: string; test_mint: string; lb_pair: string }; settlement?: Settlement; current_payout_usdc?: Num; current_price_usd?: Num; series?: { from: number; to: number; close: number[]; source: string; as_of: string } };
 
 export type VaultResp = Record<string, Num> & {
   covers: number; coverage_ratio: number | null; capacity_per_day: number; bootstrap_allowance_per_day: number; expected_payout_open: number;
@@ -145,6 +145,7 @@ export const v3 = {
   submit: (quote_id: string, tx: string) => call<{ signature: string }>("/api/submit", { method: "POST", body: JSON.stringify({ quote_id, tx }) }),
   rounds: (owner?: string) => call<{ rounds: RoundRow[]; tokens?: Record<string, PredictToken>; new_tokens?: NewToken[] | null; as_of: string; keeper_last_tick?: string; keeper_error?: string }>("/api/rounds?limit=120" + (owner ? `&owner=${owner}` : "")),
   predictCheck: (q: string) => call<{ check: TokenCheck; in_play: boolean; slot_free?: boolean; symbol?: string }>(`/api/predict/check?q=${encodeURIComponent(q)}`),
+  replayRestart: () => call<unknown>("/api/demo/replay", { method: "POST" }),
   predictAdd: (mint: string) => call<{ check: TokenCheck; added: boolean }>("/api/predict/add", { method: "POST", body: JSON.stringify({ mint }) }),
   lpEnable: (pool: string) => call<StageJob>("/api/lp/enable", { method: "POST", body: JSON.stringify({ pool }) }),
   lpEnableStatus: (pool: string) => call<StageJob>(`/api/lp/enable?pool=${pool}`),

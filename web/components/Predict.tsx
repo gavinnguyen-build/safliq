@@ -4,10 +4,11 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { useWalletModal } from "@solana/wallet-adapter-react-ui";
 import { PublicKey, Transaction } from "@solana/web3.js";
-import { fmtCap, fmtPx, fmtUsd, usdc, v3, type RoundRow, type PredictToken, type NewToken, type TokenCheck } from "@/lib/safliq";
+import { fmtCap, fmtPx, fmtUsd, usdc, v3, type RoundRow, type Bet, type PredictToken, type NewToken, type TokenCheck } from "@/lib/safliq";
 import { claimIx, placeBetIx } from "@/lib/tx";
 import { winnerPayout } from "@/lib/payout";
 import { Alert, PageHead, useApp } from "./Shell";
+import { TokenGlyph } from "./TokenLogo";
 
 type Fmt = (price: number) => string;
 const usdPx: Fmt = (p) => `$${fmtPx(p)}`;
@@ -129,6 +130,10 @@ export function Predict() {
   const [stake, setStake] = useState(10);
   const [now, setNow] = useState(() => Date.now() / 1000);
   const [busy, setBusy] = useState(false);
+  const [claiming, setClaiming] = useState(false);
+  // Bets claimed in this session: hidden at once, since the next /api/rounds
+  // read can come from an RPC node a few slots behind.
+  const [claimedHere, setClaimedHere] = useState<Set<string>>(() => new Set());
   const [keeper, setKeeper] = useState<{ tick?: string; err?: string }>({});
 
   const owner = wallet.publicKey?.toBase58();
@@ -186,14 +191,29 @@ export function Predict() {
     }
   };
 
-  const claim = async (r: RoundRow, betAddr: string) => {
-    if (!wallet.publicKey || !app.cfg?.deployment) return;
+  // Claims run one at a time. A bet the program reports as already claimed
+  // (AlreadyClaimed, 6024 = 0x1788) is treated as done, not as a failure.
+  const claimAll = async (items: { r: RoundRow; b: Bet }[]) => {
+    if (!wallet.publicKey || !app.cfg?.deployment || claiming) return;
+    setClaiming(true);
+    const done = new Set<string>();
     try {
-      const ix = await claimIx(connection, app.cfg.deployment, wallet.publicKey, new PublicKey(r.round.Address), new PublicKey(betAddr));
-      await app.sendTx(new Transaction().add(ix), "Claimed");
+      for (const { r, b } of items) {
+        try {
+          const ix = await claimIx(connection, app.cfg.deployment, wallet.publicKey, new PublicKey(r.round.Address), new PublicKey(b.Address));
+          await app.sendTx(new Transaction().add(ix), "Claimed");
+          done.add(b.Address);
+        } catch (e) {
+          const m = (e as Error).message;
+          if (/AlreadyClaimed|0x1788/.test(m)) { done.add(b.Address); continue; }
+          app.toast({ kind: "bad", title: "Claim failed", body: m });
+          break;
+        }
+      }
+    } finally {
+      setClaimedHere((x) => new Set([...x, ...done]));
+      setClaiming(false);
       load();
-    } catch (e) {
-      app.toast({ kind: "bad", title: "Claim failed", body: (e as Error).message });
     }
   };
 
@@ -205,7 +225,7 @@ export function Predict() {
   const claimable = rows.flatMap((r) => {
     const st = r.round.Status;
     const refund = st === 2 || st === 3;
-    return (r.my_bets ?? []).filter((b) => !b.Claimed && ((st === 1 && b.Range === r.round.Winner) || refund)).map((b) => ({ r, b }));
+    return (r.my_bets ?? []).filter((b) => !b.Claimed && !claimedHere.has(b.Address) && ((st === 1 && b.Range === r.round.Winner) || refund)).map((b) => ({ r, b }));
   });
   const claimTotal = claimable.reduce((a, { r, b }) => a + (r.round.Status === 1 ? usdc(Number(winnerPayout(BigInt(b.Amount), BigInt(r.round.Losing), BigInt(r.round.Winning)))) : usdc(b.Amount)), 0);
 
@@ -223,7 +243,7 @@ export function Predict() {
           return (
             <span key={s} style={{ display: "contents" }}>
               <button className={s === cur ? "on" : ""} onClick={() => { setSym(s); setPick(null); }} title={t?.source ? `24h change of the reference pool · ${t.source}` : undefined}>
-                <span className="c" style={{ background: `linear-gradient(135deg,hsl(${h} 80% 80%),hsl(${(h + 60) % 360} 70% 62%))` }}>{s.slice(0, 1)}</span>
+                <span className="c" style={{ background: `linear-gradient(135deg,hsl(${h} 80% 80%),hsl(${(h + 60) % 360} 70% 62%))` }}><TokenGlyph symbol={s} mint={t?.mint ?? rows.find((r) => r.meta?.symbol === s)?.meta?.mint ?? newToks.find((x) => x.symbol === s)?.mint} /></span>
                 {s}
                 {ch !== undefined && <span style={{ fontWeight: 500, color: ch >= 0 ? "#7EF0BE" : "#FF9EAD" }}>{(ch >= 0 ? "+" : "−") + Math.abs(ch * 100).toFixed(1)}%</span>}
               </button>
@@ -317,7 +337,7 @@ export function Predict() {
           {claimable.length > 0 && (
             <section className="sf-side-card" style={{ padding: "20px 24px", gap: 12 }}>
               <div className="sf-row"><span style={{ fontSize: 13, color: "#A9A4C2" }}>To claim</span><b style={{ fontSize: 20, color: "#6EE7B0" }}>{fmtUsd(claimTotal)}</b></div>
-              <button className="sf-btn" onClick={() => claimable.forEach(({ r, b }) => claim(r, b.Address))}>Claim</button>
+              <button className="sf-btn" onClick={() => claimAll(claimable)} disabled={claiming}>{claiming ? "Claiming…" : "Claim"}</button>
             </section>
           )}
         </aside>

@@ -386,6 +386,8 @@ type TokenData struct {
 	Address string  `json:"address"`
 	Symbol  string  `json:"symbol"`
 	CoinID  *string `json:"coingecko_coin_id"`
+	// ImageURL is the token logo; CoinGecko returns "missing.png" when it has none.
+	ImageURL string `json:"image_url"`
 }
 
 // TokensMulti fetches /onchain/networks/solana/tokens/multi, 50 per call,

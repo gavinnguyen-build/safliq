@@ -7,6 +7,7 @@ import { PublicKey } from "@solana/web3.js";
 import { COVER_STATUS, fmtPx, fmtUsd, prov, usdc, v3, type PositionRow } from "@/lib/safliq";
 import { buildClose, buildSwapBack, tokenBalance } from "@/lib/tx";
 import { Alert, PageHead, useApp } from "./Shell";
+import { TokenGlyph } from "./TokenLogo";
 
 // Position value share at P/P0 = r from the quoter's 16-point curve (SPEC 5.2).
 function vAt(curve: number[], r: number): number {
@@ -163,7 +164,7 @@ export function Positions() {
             <div className="main">
               <div className="top">
                 <div className="who">
-                  <span className="coin">{(a ?? "?").trim().slice(0, 1)}</span>
+                  <span className="coin"><TokenGlyph symbol={(a ?? "?").trim()} mint={r.market.mainnet_mint} /></span>
                   <div>
                     <span className="n">{pairName(r)}{isReplay(r) && <span className="sf-tag">REPLAY</span>}</span>
                     <span className="s">{fmtUsd(usdc(c.V0), 0)} · insurance {(c.CBps / 100).toFixed(0)}% · {tenorLabel(c.TenorSecs)} cover</span>

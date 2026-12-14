@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -81,6 +82,47 @@ func (s *Server) RoutesV3(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/vault", s.vault)
 	mux.HandleFunc("GET /api/route", s.route)
 	mux.HandleFunc("POST /api/demo/replay", s.replayStart)
+	mux.HandleFunc("GET /api/logos", s.logos)
+}
+
+// logos maps mints to token logo URLs from /onchain/networks/solana/tokens/multi
+// (cached 10 minutes). Mints without a logo are left out; the UI then draws a
+// letter. Up to 200 mints per request.
+func (s *Server) logos(w http.ResponseWriter, r *http.Request) {
+	var mints []string
+	seen := map[string]bool{}
+	for _, m := range strings.Split(r.URL.Query().Get("mints"), ",") {
+		m = strings.TrimSpace(m)
+		if m == "" || seen[m] {
+			continue
+		}
+		if _, err := solana.PublicKeyFromBase58(m); err != nil {
+			httpError(w, fmt.Errorf("bad mint %q", m), http.StatusBadRequest)
+			return
+		}
+		seen[m] = true
+		mints = append(mints, m)
+	}
+	if len(mints) > 200 {
+		httpError(w, errors.New("at most 200 mints"), http.StatusBadRequest)
+		return
+	}
+	sort.Strings(mints) // stable chunks, so the 10-minute cache hits
+	out := map[string]string{}
+	if len(mints) > 0 {
+		td, err := s.Deps.CG.TokensMulti(r.Context(), mints)
+		if err != nil {
+			httpError(w, err, http.StatusBadGateway)
+			return
+		}
+		for m, t := range td {
+			if strings.HasPrefix(t.ImageURL, "https://") && !strings.Contains(t.ImageURL, "missing") {
+				out[m] = t.ImageURL
+			}
+		}
+	}
+	w.Header().Set("Cache-Control", "public, max-age=600")
+	writeJSON(w, map[string]any{"logos": out, "source": "/onchain/networks/solana/tokens/multi", "as_of": time.Now().UTC()})
 }
 
 // freshEntry is the pool's evaluation input on fresh data. The replay pool
@@ -238,7 +280,7 @@ func (s *Server) plan(w http.ResponseWriter, r *http.Request) {
 	for k, n := range ent.View.Numbers {
 		numbers[k] = Num{n.Value, n.Source, n.AsOf}
 	}
-	out := map[string]any{"pool": req.Pool, "name": ent.View.Pool.Name, "token": ent.View.Symbol, "eval": e, "numbers": numbers,
+	out := map[string]any{"pool": req.Pool, "name": ent.View.Pool.Name, "token": ent.View.Symbol, "token_mint": ent.View.TokenMint, "eval": e, "numbers": numbers,
 		"candles": quoteNote{ent.View.SeriesProv.Source, ent.View.SeriesProv.AsOf}, "experimental": s.V3.Experimental, "replay": replay}
 	if rakeErr != nil {
 		out["rake_error"] = rakeErr.Error()

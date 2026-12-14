@@ -79,3 +79,13 @@ Rebuilt all six screens against `Safliq UI UX (1).html` (adds a Predict screen).
 - Demo video v1 (2:39, 1440x900, H.264 + AAC): recorded from the live app on devnet with puppeteer screencasts, narration by macOS `say` (Evan), captions and a cursor drawn by an injected overlay. Video and recording scripts are kept outside the repo (user request), in a separate local media folder.
 - Real devnet transactions on camera: a $10 SOL bet; Enable on devnet for CALYPSO/SOL (CGYimo…, 0.116 SOL); LP-only Add on it; Add with 30% cover on the replay market. The Positions shot shows the earlier replay cover Paid $3.48.
 - Found while recording: a second replay cover inside the 10-minute window is refused by the program with MarketCapacity (0x177b), as designed: the replay market caps coverage at $100 and one $90 cover was still active.
+
+## 2026-12-15 — Audit fixes and token logos
+- **Claim bug** (user report): the Claim button sent every claim at once with no busy state, and the next `/api/rounds` read could come from an RPC node a few slots behind, so a claimed bet showed again and a second click failed with `AlreadyClaimed` (6024, 0x1788). Claims now run one at a time; the button disables while claiming; claimed bets hide at once; `AlreadyClaimed` counts as done.
+- **Token logos**: `GET /api/logos?mints=…` returns logo URLs from CoinGecko `/onchain/networks/solana/tokens/multi` (10-minute cache, batched per page). Explore cards, Plan header, Positions and Predict chips show them; a token without a logo keeps its letter.
+- **Audit** (headless Chrome over all pages, every GET endpoint): no page errors, no NaN/undefined, no horizontal overflow. Fixed:
+  - Explore showed a red error during the first scan after an API restart; it now says it is scanning and retries every 10 s.
+  - The replay Plan page dead-ended on "replay window finished"; it now has a Restart the replay button (DEMO_MODE only).
+  - Plan said "Net APR after cover" with cover off; it now says "Net APR, LP only".
+- Ran: `go test ./api/... ./coingecko/...` ok, `tsc` clean, eslint shows only the 3 errors that predate this change. 112 of 112 logos loaded on the first Explore page.
+- Seen, not changed: CoinGecko usage projects about 485k calls a month, over the 400k warning line (fine for the judging window); devnet RPC 429s are absorbed by endpoint rotation.

@@ -8,6 +8,7 @@ import { fmtPct, fmtPx, fmtUsd, prov, v3, type PlanResp, type StageJob } from "@
 import { buildLP, buildSwap, tokenBalance } from "@/lib/tx";
 import { Alert, PageHead, ReplayAlert, useApp } from "./Shell";
 import { confirmByPolling } from "@/lib/rpc";
+import { TokenGlyph } from "./TokenLogo";
 
 // Position value share at a price move m (P/P0 − 1), from the quoter's
 // 16-point curve; above P0 the Spot range is worth at least V0 (SPEC 5.2),
@@ -68,6 +69,7 @@ export function PlanPage({ pool }: { pool: string }) {
   const [age, setAge] = useState(0);
   const [step, setStep] = useState<Step>("idle");
   const [result, setResult] = useState<string>();
+  const [restarting, setRestarting] = useState(false);
   const [ver, setVer] = useState(0); // bumped when the pool gets a devnet mirror
   const seq = useRef(0);
 
@@ -157,14 +159,22 @@ export function PlanPage({ pool }: { pool: string }) {
             <a href="#/explore" className="sf-back" aria-label="Back to explore">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>
             </a>
-            <Coins a={base ?? ""} b={quote ?? ""} size={36} />
+            <Coins a={base ?? ""} b={quote ?? ""} size={36} mint={plan?.token_mint} token={plan?.token} />
           </>
         }
       />
 
       {isReplay && <ReplayAlert />}
       {app.cfg?.experimental && <Alert tone="warn" title="Cover is Experimental">No tier passed validation. Coverage is capped at $100 per market.</Alert>}
-      {err && <Alert tone="bad" title="Quote failed">{err}</Alert>}
+      {err && <Alert tone="bad" title="Quote failed">{err}
+        {/replay window finished/.test(err) && (
+          <button className="sf-btn ghost" style={{ marginTop: 10, width: "auto", padding: "8px 16px" }} disabled={restarting}
+            onClick={async () => {
+              setRestarting(true);
+              try { await v3.replayRestart(); await app.reloadCfg(); setVer((v) => v + 1); } catch (e) { setErr((e as Error).message); } finally { setRestarting(false); }
+            }}>{restarting ? "Restarting…" : "Restart the replay"}</button>
+        )}
+      </Alert>}
       {ev && ev.status === "Blocked" && <Alert tone="bad" title="Blocked">{ev.reasons?.join("; ")}. No quote, no cover, no Add LP transaction.</Alert>}
       {plan && !plan.devnet_enabled && ev?.status !== "Blocked" && (
         <EnableDevnet pool={pool} onReady={async () => { await app.reloadCfg(); setVer((v) => v + 1); }} />
@@ -287,7 +297,7 @@ export function PlanPage({ pool }: { pool: string }) {
               </div>
             ) : (
               <div className="sf-big">
-                <span className="l" style={{ color: goodApr ? "#6EE7B0" : "#FF9EAD" }}>Net APR after cover</span>
+                <span className="l" style={{ color: goodApr ? "#6EE7B0" : "#FF9EAD" }}>{coverOn ? "Net APR after cover" : "Net APR, LP only"}</span>
                 <span className="v" style={{ color: goodApr ? "#F2F0FA" : "#FF9EAD" }} title={`${fmtUsd(pl.earn_per_day_usd)} per day on ${fmtUsd(amount, 0)}, entry cost spread over a ${hold}-day hold`}>{fmtPct(pl.net_apr_after_cover, 0)}</span>
                 <span className="sf-hold" title="Holding period: entry and exit cost are spread over it (SPEC 6.5)">
                   held
@@ -337,15 +347,15 @@ function compactUsd(v: number): string {
   return "$" + v.toFixed(0);
 }
 
-export function Coins({ a, b, size = 34 }: { a: string; b: string; size?: number }) {
+export function Coins({ a, b, size = 34, mint, token }: { a: string; b: string; size?: number; mint?: string; token?: string }) {
   let h = 0;
   for (const ch of a) h = (h * 31 + ch.charCodeAt(0)) % 360;
   const off = Math.round(size * 0.6);
   return (
     <span className="sf-coins" style={{ width: size + off, height: size }}>
-      <span className="a" style={{ width: size, height: size, background: `linear-gradient(135deg,hsl(${h} 90% 80%),hsl(${(h + 40) % 360} 75% 60%))` }}>{a.slice(0, 1)}</span>
+      <span className="a" style={{ width: size, height: size, background: `linear-gradient(135deg,hsl(${h} 90% 80%),hsl(${(h + 40) % 360} 75% 60%))` }}><TokenGlyph symbol={a} mint={token === a ? mint : undefined} /></span>
       <span className="b" style={{ left: off, width: size, height: size, background: b === "USDC" ? "#2775CA" : b === "SOL" ? "#14F195" : "#3A3450", color: b === "SOL" ? "#0B0712" : "#fff", borderColor: "var(--bg)" }}>
-        {b === "USDC" ? "$" : b.slice(0, 1)}
+        <TokenGlyph symbol={b} mint={token === b ? mint : undefined} />
       </span>
     </span>
   );
