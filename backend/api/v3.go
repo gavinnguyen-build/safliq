@@ -300,7 +300,7 @@ func (s *Server) plan(w http.ResponseWriter, r *http.Request) {
 	if pl.Cover != nil && staged && req.CBps > 0 {
 		cov := pl.Cover
 		if e.CapUSD > 0 && cov.Coverage > e.CapUSD {
-			out["cover_error"] = fmt.Sprintf("coverage %.2f above the $%.0f per-market cap for this tier (fewer than 10 test pools)", cov.Coverage, e.CapUSD)
+			out["cover_error"] = fmt.Sprintf("coverage $%.2f above the %s per-market cap for this tier (fewer than 10 test pools)", cov.Coverage, pricing.USD(e.CapUSD))
 			writeJSON(w, out)
 			return
 		}

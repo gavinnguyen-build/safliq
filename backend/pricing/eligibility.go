@@ -79,10 +79,10 @@ func Ineligible(p Params, tvl, vol24, ageHours, candleHours float64, marketHours
 		out = append(out, "asset with market hours ("+marketHours+")")
 	}
 	if tvl < p.MinTVLUSD {
-		out = append(out, fmt.Sprintf("TVL $%.0f < $%.0f", tvl, p.MinTVLUSD))
+		out = append(out, "TVL "+USD(tvl)+" < "+USD(p.MinTVLUSD))
 	}
 	if vol24 < p.MinVolume24hUSD {
-		out = append(out, fmt.Sprintf("24h volume $%.0f < $%.0f", vol24, p.MinVolume24hUSD))
+		out = append(out, "24h volume "+USD(vol24)+" < "+USD(p.MinVolume24hUSD))
 	}
 	if ageHours < p.MinAgeHours {
 		out = append(out, fmt.Sprintf("pool age %.1fh < %.0fh", ageHours, p.MinAgeHours))

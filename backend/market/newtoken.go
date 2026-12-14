@@ -122,10 +122,10 @@ func (d *Deps) CheckNewToken(ctx context.Context, mint string) (TokenCheck, erro
 	}
 
 	if mcap < NewTokenMinMcapUSD {
-		c.Reasons = append(c.Reasons, fmt.Sprintf("market cap $%.0f < $%d", mcap, NewTokenMinMcapUSD))
+		c.Reasons = append(c.Reasons, "market cap "+pricing.USD(mcap)+" < "+pricing.USD(float64(NewTokenMinMcapUSD)))
 	}
 	if vol < NewTokenMinVol24USD {
-		c.Reasons = append(c.Reasons, fmt.Sprintf("24h volume $%.0f < $%d", vol, NewTokenMinVol24USD))
+		c.Reasons = append(c.Reasons, "24h volume "+pricing.USD(vol)+" < "+pricing.USD(float64(NewTokenMinVol24USD)))
 	}
 	if age < NewTokenMinAgeHours {
 		c.Reasons = append(c.Reasons, fmt.Sprintf("oldest pool %.1fh old < %.0fh", age, NewTokenMinAgeHours))
