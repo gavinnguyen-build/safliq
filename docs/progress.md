@@ -72,3 +72,5 @@ Rebuilt all six screens against `Safliq UI UX (1).html` (adds a Predict screen).
 - Explore: 60 cards first, then 21 per "Load more" (no auto-load on scroll; user request). `/api/pools` takes `offset`/`limit` (limit ≤ 60).
 - LP on any unblocked pool: `POST /api/lp/enable` stages a devnet mirror with `scripts/stage.ts` (retries the next devnet RPC on 429), reloads the deployment. Plan shows "Enable on devnet" instead of "Quote only".
 - Ran: BROK/SOL (APARbQ…) mirrored as tBROK (pool 2r2ARq…, market HeeGdg…) in 65 s after one 429 retry; deployer spent 0.116 SOL. Add LP on tBROK: being verified.
+- Verified Add LP on the on-demand tBROK pool: `scripts/e2e.ts` (swap 6dQqQ6…, LP 2FLn99…, position 6vbd1e…) and the same flow in Chrome with the demo wallet ("Swapped half into BROK", "Position added (no cover)"). BROK was "Cover paused" (1h drop > 10%), so no cover was quoted, as designed.
+- Fixed: a single-pool quote no longer stops at the scan's cheap eligibility check, so pools below the cover floor get an LP-only plan (CALYPSO/SOL CGYimo…: fee APR 64%, TVL $31k < $50k, no cover). Add shows "Not enough tUSDC" above the wallet balance.
