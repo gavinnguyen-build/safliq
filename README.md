@@ -25,7 +25,6 @@ Built for the CoinGecko × Superteam hackathon (Long Tail track).
 - [Demo mode (replay)](#demo-mode-replay)
 - [Run it in 2 minutes](#run-it-in-2-minutes)
 - [Repository](#repository)
-- [Screenshots](#screenshots)
 
 ---
 
@@ -87,7 +86,7 @@ Not from CoinGecko: the DLMM base fee and bin step come from the mainnet `lb_pai
 
 ## Validation: how the cover tenors were chosen
 
-**v1 failed and was dropped.** It was a put spread with a fixed maximum loss X, priced from crash frequencies. On real out-of-sample data its loss ratio was far above 1 (`docs/m2/backtest-onchain-2026-12-13.txt`).
+**v1 failed and was dropped.** It was a put spread with a fixed maximum loss X, priced from crash frequencies. On real out-of-sample data its loss ratio was far above 1.
 
 **v2 is the proportional cover, with state cells.** The expected loss comes from historical windows in the same state (age bucket × volatility tercile × volume trend), times a 7-day experience factor k (0.8–3). Each tier and tenor was tested **once**:
 
@@ -98,7 +97,7 @@ Not from CoinGecko: the DLMM base fee and bin step come from the mainnet `lb_pai
 
 *Run 1 (pool-level dead rule) was superseded.* Emptied blue-chip pools were labeled dead and paid in full while the token kept trading. The rule was changed to token-level settlement and run once more.
 
-*Run 2 is the result in force.* It used token-level settlement and 2,083 pools: 600 cohort pools, 1,539 created Nov 20 – Dec 10, and 18 Core pools (`docs/m2/validate-v2-token-2026-12-13.txt`).
+*Run 2 is the result in force.* It used token-level settlement and 2,083 pools: 600 cohort pools, 1,539 created Nov 20 – Dec 10, and 18 Core pools. The full result is served by `GET /api/calibration` and shown on the Calibration page.
 
 | Tier | 1h | 6h | 12h | 24h | Test pools | Cover tenor |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -209,19 +208,9 @@ cd web && npx tsx --test lib/payout.test.ts   # shared payout vectors
 | `scripts/` | Devnet staging (`stage.ts`) and the end-to-end Add LP + cover check (`e2e.ts`) |
 | `deployments/` | Addresses written by the scripts; the replay window |
 | `vectors/` | Payout and Predict split vectors shared by Rust, Go and TypeScript |
-| `docs/` | Decisions log, progress log, validation outputs, deploy guide, screenshots |
+| `docs/` | Decisions log, progress log, deploy guide |
 
 The program, keeper and web code started from the same team's earlier project, **Parachute** (liquidation cover). The code was reused; the product, pricing and program logic are new. Parachute's deployment was never touched.
-
-## Screenshots
-
-| Explore | Plan |
-| --- | --- |
-| ![Explore](docs/screenshots/explore.png) | ![Plan](docs/screenshots/plan.png) |
-| **Predict** | **Calibration** |
-| ![Predict](docs/screenshots/predict.png) | ![Calibration](docs/screenshots/calibration.png) |
-| **Positions (replay cover paid)** | **Vault** |
-| ![Positions](docs/screenshots/positions.png) | ![Vault](docs/screenshots/vault.png) |
 
 ---
 

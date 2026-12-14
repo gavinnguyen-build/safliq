@@ -119,7 +119,7 @@ func Defaults() Params {
 }
 
 // ValidatedTenor is the outcome of the one-shot Cover v2 validation, run 2
-// (token-level settlement, 2026-12-13, docs/m2/validate-v2-token-2026-12-13.txt),
+// (token-level settlement, 2026-12-13, output in data/calibration_v3.json),
 // applied by the rule fixed before the run: each tier gets its longest
 // passing tenor (LR <= 0.9, no age bucket > 1.0); a tier passing on fewer than
 // 10 test pools is capped at $100 of coverage per market. Written after the

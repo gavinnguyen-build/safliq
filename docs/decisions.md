@@ -106,3 +106,8 @@ User asked to remove the "Every tier and tenor tested" and "Why our first pricin
 ## 2026-12-14 — Explore card trims (user request)
 - The REPLAY demo card is no longer listed in Explore. The replay market still exists and keeps its REPLAY label with source pool and window on its plan page and in Positions (invariant 7); it is reached by direct link (#/plan/H3ET…).
 - Pool cards no longer show the tier in the subtitle (tier stays on the plan page and in Calibration). The 24h change sits on its own row above the sparkline instead of overlapping it.
+
+## 2026-12-15 — docs/g0, docs/m2, docs/screenshots removed (user request)
+- Choice: removed the G0/v1 gate logs, the M2 validation outputs and the README screenshots; references in README, SPEC, `pricing/params.go` and `cmd/validate` now point to `GET /api/calibration` and `data/calibration_v3.json`.
+- Effect: the validated result (`backend/data/calibration_v3.json`) is no longer committed. It stays on the build machine (gitignored data dir, copied into the Docker image) and in git history (commit before this one). A host built from a fresh clone needs `backend/data/` copied over; the validation is not rerun (SPEC 6.8, one shot).
+- SPEC 16 lists screenshots in the README; dropped at the user's request.

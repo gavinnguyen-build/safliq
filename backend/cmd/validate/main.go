@@ -396,8 +396,8 @@ func main() {
 		"sample":  map[string]any{"range": s.RangeNote, "extra": s.ExtraRange, "extra_pools": s.ExtraPools, "core": s.CoreRange, "core_pools": s.CorePools, "pools": len(s.Pools), "ever_eligible": everElig, "state_windows": len(ws), "sources": s.Sources},
 		"results": list, "tenor_by_tier": decided,
 		"v1": map[string]any{"result": "failed", "loss_ratio_x20_30_40": []float64{1.664, 1.873, 1.948}, "predicted_vs_realized": []float64{0.033, 0.182},
-			"young_loss_ratio_range": []float64{0.36, 0.46}, "source": "docs/m2/backtest-onchain-2026-12-13.txt"},
-		"v2_pool_level": map[string]any{"result": "superseded (pool-level dead rule)", "source": "docs/m2/validate-v2-2026-12-13.txt",
+			"young_loss_ratio_range": []float64{0.36, 0.46}, "source": "cmd/backtest run, 2026-12-13"},
+		"v2_pool_level": map[string]any{"result": "superseded (pool-level dead rule)", "source": "cmd/validate run 1, 2026-12-13",
 			"tenor_by_tier": map[string]string{"Core": "no test windows", "Established": "12h (LR 0.36, 4 pools)", "Emerging": "fail (LR 10.42 at 1h, 5.91 at 6h)", "New": "fail (LR 1.03 at 1h)"}},
 	}
 	b, _ := json.MarshalIndent(doc, "", " ")

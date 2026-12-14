@@ -286,9 +286,9 @@ Command `cmd/backtest`. Every test window is priced with the same `pricing.Price
 
 Nothing in the model changes after the test result is seen.
 
-**Run 1 (Dec 13, pool-level dead rule): superseded.** Only Established passed (12h, LR 0.36, 4 pools); Emerging failed at 10.4 / 5.9 because three emptied blue-chip pools (two SOL/USDC, one cbBTC/SOL) were labeled dead and paid in full while their tokens did not crash. The user replaced the rule with token-level settlement (5.3, 5.4) and allowed one more run with the same split and an explicit Core sample (`docs/m2/validate-v2-2026-12-13.txt`).
+**Run 1 (Dec 13, pool-level dead rule): superseded.** Only Established passed (12h, LR 0.36, 4 pools); Emerging failed at 10.4 / 5.9 because three emptied blue-chip pools (two SOL/USDC, one cbBTC/SOL) were labeled dead and paid in full while their tokens did not crash. The user replaced the rule with token-level settlement (5.3, 5.4) and allowed one more run with the same split and an explicit Core sample.
 
-**Run 2 (Dec 13, token-level settlement): the result in force** (`docs/m2/validate-v2-token-2026-12-13.txt`). Sample: 2,083 pools (600 cohort, 1,539 created Nov 20 - Dec 10, 18 Core pools), 230 ever eligible, 120,547 windows; 6h dead share 8.0% / 0.9% / 0.5% / 0.0% by age bucket. Loss ratio at c = 30% before subsidy, test Dec 6-13:
+**Run 2 (Dec 13, token-level settlement): the result in force**. Sample: 2,083 pools (600 cohort, 1,539 created Nov 20 - Dec 10, 18 Core pools), 230 ever eligible, 120,547 windows; 6h dead share 8.0% / 0.9% / 0.5% / 0.0% by age bucket. Loss ratio at c = 30% before subsidy, test Dec 6-13:
 
 | Tier | 1h | 6h | 12h | 24h | Test pools | Tenor |
 | --- | --- | --- | --- | --- | --- | --- |
