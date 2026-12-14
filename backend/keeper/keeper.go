@@ -58,6 +58,13 @@ func LoadDeployment(path string) (*Deployment, error) {
 	if err := json.Unmarshal(b, &d); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
+	// A market whose staging did not finish (an on-demand mirror cut off by
+	// an RPC error) is left out until stage.ts completes it.
+	for n, m := range d.Markets {
+		if m.Market == "" || m.LbPair == "" || m.TestMint == "" {
+			delete(d.Markets, n)
+		}
+	}
 	return &d, nil
 }
 

@@ -1,6 +1,6 @@
 {
   "cluster": "devnet",
-  "rpc": "https://api.devnet.solana.com",
+  "rpc": "https://api.devnet.sonic.game",
   "program_id": "a7RDWmv8KM4GisHxPc24jpjnZKsneNLUoS9HKAj8gFs",
   "staged_at": "2026-12-13T15:19:23.377Z",
   "dlmm_program": "LBUZKhRxPF3XUpBCjp4YzTKgLccjZhTSDM9YuVaPwxo",
@@ -38,7 +38,8 @@
         -5
       ],
       "seed_position": "GSt141WvpQP3bF3cGb3AmrbHQUYZ7pAw4Fy1vnMJmP8X",
-      "market": "H4To6cgG6stAiRRR2RRTzzaW8uthoyw7SUndV2nLYUpT"
+      "market": "H4To6cgG6stAiRRR2RRTzzaW8uthoyw7SUndV2nLYUpT",
+      "dynamic": false
     },
     "tJUP": {
       "mirrors": "JUP",
@@ -62,7 +63,8 @@
         -3
       ],
       "seed_position": "EgcJu9przWsqEZ3WqCGfxLaevZ1mzrY7kYjk7mLnEkWs",
-      "market": "Dw4uJggeVY7Na5CuwT84JYbYyJGf6dGSdgVmEnEXCbRc"
+      "market": "Dw4uJggeVY7Na5CuwT84JYbYyJGf6dGSdgVmEnEXCbRc",
+      "dynamic": false
     },
     "tcbBTC": {
       "mirrors": "cbBTC",
@@ -86,7 +88,8 @@
         11
       ],
       "seed_position": "9XLuuwAdWW1A7gikztiaFFWAdUkmv3efg1M3p6Xcc43j",
-      "market": "HBFA1QWM7KXWjXKe1m1qSF6Rx35n5DUyuQETLCFfcons"
+      "market": "HBFA1QWM7KXWjXKe1m1qSF6Rx35n5DUyuQETLCFfcons",
+      "dynamic": false
     },
     "tTWO": {
       "mirrors": "TWO",
@@ -111,7 +114,8 @@
         -12
       ],
       "seed_position": "4s3MqxRKXQwPdmfn4JqEpBGxwVz3DtBYKXNFJkRYRMT7",
-      "market": "FX68dFFxb4rrH32aqEJhMToixFCYqc3fVhZfREgU15qD"
+      "market": "FX68dFFxb4rrH32aqEJhMToixFCYqc3fVhZfREgU15qD",
+      "dynamic": false
     },
     "tcNFTs": {
       "mirrors": "cNFTs (REPLAY)",
@@ -136,9 +140,36 @@
         -15
       ],
       "seed_position": "9UKuwVadsoPtqg4wZveiMRxqmsjzCXupxs5xEjBzihgG",
-      "market": "65M71KZftPx8R4NAa27KKFSQCv7V293RdcVXPDRGGdbC"
+      "market": "65M71KZftPx8R4NAa27KKFSQCv7V293RdcVXPDRGGdbC",
+      "dynamic": false
+    },
+    "tBROK": {
+      "mirrors": "BROK",
+      "mainnet_pool": "APARbQkbrwWGKiihLvJeepgWddVAe9ZFjCt1deXwpZsE",
+      "mainnet_mint": "2eqFvLZTCUNxNPSKVdcpjFPuudvP44fHSQVJHyVgETCH",
+      "decimals": 6,
+      "tier": 0,
+      "max_tenor_secs": 3600,
+      "max_coverage_usd": 0,
+      "replay": false,
+      "predict": false,
+      "dynamic": true,
+      "test_mint": "BfXHmjEuP4d3Aticd2xBYwi8BYbYbiro66rHqDjA6JVD",
+      "created_price_usd": 0.001085294866360651,
+      "created_price_source": "/onchain/simple/networks/solana/token_price/So11111111111111111111111111111111111111112,JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN,cbbtcf3aa214zXHbiAZQwf4122FBYbraNdFqgw4iMij,7jHGjfwer6d7eMjvPuHJdxpRxsQk7TDZ7BxVyHEFpump,2eqFvLZTCUNxNPSKVdcpjFPuudvP44fHSQVJHyVgETCH",
+      "created_price_as_of": "2026-12-14T08:42:26.131Z",
+      "minted": true,
+      "lb_pair": "2r2ARqdSxnqfXwJmgg7FpEF8RbA9Dt1p318Ak4TiSCTD",
+      "active_id": -857,
+      "bin_arrays": [
+        -14,
+        -13,
+        -12
+      ],
+      "seed_position": "5EZsykf8B2RVryz9Xt3DFfmxffY7zg148dvwe5QE2aV9",
+      "market": "HeeGdgfDDDXEcP5uVaHoWbeQP6YGFthS2m7j9G939BtK"
     }
   },
   "lookup_table": "HTeq83A1ukSmj6kcdfuurb7Ee5gFZEq34yaSNvczXz8o",
-  "lookup_table_extended": 40
+  "lookup_table_extended": 46
 }

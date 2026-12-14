@@ -128,6 +128,9 @@ async function main() {
   const escrow = pda(Buffer.from("escrow"));
   const treasury = pda(Buffer.from("treasury"));
   const markets: MarketCfg[] = JSON.parse(fs.readFileSync(path.join(here, process.env.MARKETS ?? "markets.json"), "utf8"));
+  // On-demand mirrors added by the API's "Enable on devnet" (decisions.md 2026-12-14).
+  const dynFile = path.join(here, "markets.dynamic.json");
+  if (!process.env.MARKETS && fs.existsSync(dynFile)) markets.push(...JSON.parse(fs.readFileSync(dynFile, "utf8")));
 
   const d = load();
   d.cluster = CLUSTER;
@@ -196,7 +199,7 @@ async function main() {
   d.markets = d.markets ?? {};
   for (const m of markets) {
     const rec = (d.markets[m.symbol] = d.markets[m.symbol] ?? {});
-    Object.assign(rec, { mirrors: m.mirrors, mainnet_pool: m.mainnet_pool, mainnet_mint: m.mainnet_mint, decimals: m.decimals, tier: m.tier, max_tenor_secs: m.max_tenor_secs, max_coverage_usd: m.max_coverage_usd, replay: !!m.replay, predict: !!m.predict });
+    Object.assign(rec, { mirrors: m.mirrors, mainnet_pool: m.mainnet_pool, mainnet_mint: m.mainnet_mint, decimals: m.decimals, tier: m.tier, max_tenor_secs: m.max_tenor_secs, max_coverage_usd: m.max_coverage_usd, replay: !!m.replay, predict: !!m.predict, dynamic: !!(m as any).dynamic });
     if (!rec.test_mint) {
       const mint = await createMint(conn, admin, admin.publicKey, null, m.decimals);
       rec.test_mint = mint.toBase58();

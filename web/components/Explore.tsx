@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { fetchPools, prov, type Card, type PoolsPage, type Tab } from "@/lib/safliq";
 import { PageHead, useApp } from "./Shell";
 
@@ -195,6 +195,9 @@ function ReplayCard({ r }: { r: NonNullable<ReturnType<typeof useApp>["cfg"]>["r
   );
 }
 
+const FIRST = 60;
+const MORE = 21;
+
 export function Explore() {
   const [tab, setTab] = useState<Tab>("all");
   const [q, setQ] = useState("");
@@ -202,7 +205,6 @@ export function Explore() {
   const [pages, setPages] = useState<PoolsPage[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const sentinel = useRef<HTMLDivElement>(null);
 
   // Debounce the search box.
   useEffect(() => {
@@ -210,11 +212,13 @@ export function Explore() {
     return () => clearTimeout(t);
   }, [q]);
 
-  const load = useCallback(async (page: number, signal?: AbortSignal) => {
+  // 60 cards first, then 21 per "Load more" (no auto-load on scroll, so the
+  // page never asks for more than it can render).
+  const load = useCallback(async (offset: number, signal?: AbortSignal) => {
     setLoading(true);
     try {
-      const p = await fetchPools(tab, query, page, signal);
-      setPages((prev) => (page === 1 ? [p] : [...prev, p]));
+      const p = await fetchPools(tab, query, offset, offset === 0 ? FIRST : MORE, signal);
+      setPages((prev) => (offset === 0 ? [p] : [...prev, p]));
       setError("");
     } catch (e) {
       if ((e as Error).name !== "AbortError") setError((e as Error).message);
@@ -226,24 +230,13 @@ export function Explore() {
   useEffect(() => {
     const ac = new AbortController();
     setPages([]);
-    load(1, ac.signal);
+    load(0, ac.signal);
     return () => ac.abort();
   }, [load]);
 
   const last = pages[pages.length - 1];
   const cards = pages.flatMap((p) => p.pools);
   const more = !!last && cards.length < last.total;
-
-  // Lazy-load the next 24 cards when the sentinel scrolls into view.
-  useEffect(() => {
-    const el = sentinel.current;
-    if (!el || !more || loading) return;
-    const io = new IntersectionObserver((es) => {
-      if (es.some((e) => e.isIntersecting)) load(last.page + 1);
-    }, { rootMargin: "400px" });
-    io.observe(el);
-    return () => io.disconnect();
-  }, [more, loading, last, load]);
 
   const app = useApp();
   const replay = app.cfg?.replay;
@@ -278,9 +271,8 @@ export function Explore() {
       {!loading && !error && cards.length === 0 && (
         <div className="sf-empty">{tab === "hot" ? "No pool is hot right now" : "No pools match"}</div>
       )}
-      <div ref={sentinel} />
       {more && !loading && (
-        <div className="sf-more"><button onClick={() => load(last.page + 1)}>Load 24 more</button></div>
+        <div className="sf-more"><button onClick={() => load(cards.length)}>Load {Math.min(MORE, last.total - cards.length)} more</button></div>
       )}
 
       <div className="sf-note">

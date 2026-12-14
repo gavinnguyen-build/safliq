@@ -401,7 +401,7 @@ function TokenCheckBox({ onAdded, slots }: { onAdded: (symbol?: string) => void;
               {c.mint_authority && <div className="sf-ckrow"><span>Mint authority</span><span className="warn">still set: supply can grow</span></div>}
             </>
           )}
-          {c.reasons?.length && !c.blocks?.length ? <span className="sf-src">{c.reasons.join(" · ")}</span> : null}
+          {c.reasons?.length && !c.blocks?.length && !c.market_cap_usd ? <span className="sf-src">{c.reasons.join(" · ")}</span> : null}
           {res!.in_play ? (
             <button className="sf-mini" onClick={() => onAdded(res!.symbol)}>Open {res!.symbol}</button>
           ) : c.eligible ? (

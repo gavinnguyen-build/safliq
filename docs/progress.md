@@ -67,3 +67,8 @@ Rebuilt all six screens against `Safliq UI UX (1).html` (adds a Predict screen).
 - Backend: `market.CheckNewToken` (hard blocks + floor, every number sourced), keeper new-token set (hourly pick from the scan, user add, re-check at each open), `GET /api/predict/check`, `POST /api/predict/add`, `/api/rounds` returns `new_tokens` and the supply of new-token rounds.
 - Web: Predict shows majors then "New tokens", new-token rounds in market cap, and a "Check a new token" box.
 - Ran: go build/vet/test (keeper, market, chain, pricing ok); `/api/predict/check` live: BROK eligible (mcap $1.12M fdv, vol $1.75M), CALYPSO eligible ($673k), BEAT not ($331k < $500k), a fake BROK not. The keeper picked TWO, BROK, CALYPSO and opened their 08:30 UTC rounds on devnet next to SOL and cbBTC (BROK ranges $848K–$1.52M).
+
+## 2026-12-14 — Explore paging, on-demand devnet mirrors
+- Explore: 60 cards first, then 21 per "Load more" (no auto-load on scroll; user request). `/api/pools` takes `offset`/`limit` (limit ≤ 60).
+- LP on any unblocked pool: `POST /api/lp/enable` stages a devnet mirror with `scripts/stage.ts` (retries the next devnet RPC on 429), reloads the deployment. Plan shows "Enable on devnet" instead of "Quote only".
+- Ran: BROK/SOL (APARbQ…) mirrored as tBROK (pool 2r2ARq…, market HeeGdg…) in 65 s after one 429 retry; deployer spent 0.116 SOL. Add LP on tBROK: being verified.

@@ -19,6 +19,7 @@ type Toast = { id: number; kind: "ok" | "bad" | ""; title: string; body?: string
 type Ctx = {
   cfg?: Config;
   cfgError?: string;
+  reloadCfg: () => Promise<void>;
   usdc: number | null;
   refresh: () => void;
   toast: (t: Omit<Toast, "id">) => void;
@@ -142,6 +143,7 @@ export function Shell() {
   useEffect(() => {
     v3.config().then(setCfg, (e) => setCfgError((e as Error).message));
   }, []);
+  const reloadCfg = () => v3.config().then(setCfg, (e) => setCfgError((e as Error).message));
 
   const dep = cfg?.deployment;
   useEffect(() => {
@@ -195,7 +197,7 @@ export function Shell() {
     }
   };
 
-  const ctx: Ctx = { cfg, cfgError, usdc, refresh: () => setTick((t) => t + 1), toast, sendTx, explorer, faucet, faucetBusy: busy, cluster };
+  const ctx: Ctx = { cfg, cfgError, reloadCfg, usdc, refresh: () => setTick((t) => t + 1), toast, sendTx, explorer, faucet, faucetBusy: busy, cluster };
 
   return (
     <AppCtx.Provider value={ctx}>

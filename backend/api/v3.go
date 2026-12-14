@@ -75,6 +75,8 @@ func (s *Server) RoutesV3(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/rounds", s.roundsList)
 	mux.HandleFunc("GET /api/predict/check", s.predictCheck)
 	mux.HandleFunc("POST /api/predict/add", s.predictAdd)
+	mux.HandleFunc("POST /api/lp/enable", s.lpEnable)
+	mux.HandleFunc("GET /api/lp/enable", s.lpEnableStatus)
 	mux.HandleFunc("GET /api/positions", s.positions)
 	mux.HandleFunc("GET /api/vault", s.vault)
 	mux.HandleFunc("GET /api/route", s.route)

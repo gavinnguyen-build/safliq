@@ -43,10 +43,11 @@ export type PoolsPage = {
   stale_error?: string;
 };
 
-export async function fetchPools(tab: Tab, q: string, page: number, signal?: AbortSignal): Promise<PoolsPage> {
+export async function fetchPools(tab: Tab, q: string, offset: number, limit: number, signal?: AbortSignal): Promise<PoolsPage> {
   const u = new URL("/api/pools", API_URL);
   u.searchParams.set("tab", tab);
-  u.searchParams.set("page", String(page));
+  u.searchParams.set("offset", String(offset));
+  u.searchParams.set("limit", String(limit));
   if (q) u.searchParams.set("q", q);
   const r = await fetch(u, { signal, cache: "no-store" });
   const body = await r.json().catch(() => ({}));
@@ -121,6 +122,7 @@ export type TokenCheck = {
   market_cap_usd?: Num; market_cap_kind?: string; volume_24h_usd?: Num; age_hours?: Num; price_usd?: Num; supply?: Num; mint_authority: boolean;
   ref_pool?: string; thresholds: Record<string, number>; as_of: string;
 };
+export type StageJob = { pool: string; name?: string; state: "none" | "running" | "done" | "error"; started?: string; finished?: string; error?: string; log_tail?: string };
 export type NewToken = { mint: string; symbol: string; added_at: string; added_by: string; check: TokenCheck };
 export type RoundRow = { round: Round; meta?: RoundMeta; total: number; implied: number[]; bot_stake: number[]; my_bets?: Bet[]; source: string };
 
@@ -144,6 +146,8 @@ export const v3 = {
   rounds: (owner?: string) => call<{ rounds: RoundRow[]; tokens?: Record<string, PredictToken>; new_tokens?: NewToken[] | null; as_of: string; keeper_last_tick?: string; keeper_error?: string }>("/api/rounds?limit=120" + (owner ? `&owner=${owner}` : "")),
   predictCheck: (q: string) => call<{ check: TokenCheck; in_play: boolean; slot_free?: boolean; symbol?: string }>(`/api/predict/check?q=${encodeURIComponent(q)}`),
   predictAdd: (mint: string) => call<{ check: TokenCheck; added: boolean }>("/api/predict/add", { method: "POST", body: JSON.stringify({ mint }) }),
+  lpEnable: (pool: string) => call<StageJob>("/api/lp/enable", { method: "POST", body: JSON.stringify({ pool }) }),
+  lpEnableStatus: (pool: string) => call<StageJob>(`/api/lp/enable?pool=${pool}`),
   positions: (owner: string) => call<{ covers: PositionRow[] | null; as_of: string; price_error?: string }>(`/api/positions?owner=${owner}`),
   vault: () => call<VaultResp>("/api/vault"),
   // eslint-disable-next-line @typescript-eslint/no-explicit-any

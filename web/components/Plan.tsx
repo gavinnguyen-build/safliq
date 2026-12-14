@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { useWalletModal } from "@solana/wallet-adapter-react-ui";
 import { PublicKey } from "@solana/web3.js";
-import { fmtPct, fmtPx, fmtUsd, prov, v3, type PlanResp } from "@/lib/safliq";
+import { fmtPct, fmtPx, fmtUsd, prov, v3, type PlanResp, type StageJob } from "@/lib/safliq";
 import { buildLP, buildSwap, tokenBalance } from "@/lib/tx";
 import { Alert, PageHead, ReplayAlert, useApp } from "./Shell";
 import { confirmByPolling } from "@/lib/rpc";
@@ -68,6 +68,7 @@ export function PlanPage({ pool }: { pool: string }) {
   const [age, setAge] = useState(0);
   const [step, setStep] = useState<Step>("idle");
   const [result, setResult] = useState<string>();
+  const [ver, setVer] = useState(0); // bumped when the pool gets a devnet mirror
   const seq = useRef(0);
 
   const cBps = coverOn ? cPct * 100 : 0;
@@ -81,7 +82,7 @@ export function PlanPage({ pool }: { pool: string }) {
       ).finally(() => { if (n === seq.current) setLoading(false); });
     }, 350);
     return () => clearTimeout(t);
-  }, [pool, amount, cBps, hold]);
+  }, [pool, amount, cBps, hold, ver]);
 
   useEffect(() => {
     const t = setInterval(() => setAge((a) => a + 1), 1000);
@@ -165,7 +166,7 @@ export function PlanPage({ pool }: { pool: string }) {
       {err && <Alert tone="bad" title="Quote failed">{err}</Alert>}
       {ev && ev.status === "Blocked" && <Alert tone="bad" title="Blocked">{ev.reasons?.join("; ")}. No quote, no cover, no Add LP transaction.</Alert>}
       {plan && !plan.devnet_enabled && ev?.status !== "Blocked" && (
-        <Alert tone="info" title="Quote only">Live quote from mainnet data. This pool has no devnet mirror, so Add is off: pools marked &quot;Live on devnet&quot; on Explore can be added.</Alert>
+        <EnableDevnet pool={pool} onReady={async () => { await app.reloadCfg(); setVer((v) => v + 1); }} />
       )}
 
       {pl && (
@@ -346,5 +347,48 @@ export function Coins({ a, b, size = 34 }: { a: string; b: string; size?: number
         {b === "USDC" ? "$" : b.slice(0, 1)}
       </span>
     </span>
+  );
+}
+
+// A pool without a devnet mirror can get one on demand: the backend stages
+// a test mint and a devnet DLMM pool at the mainnet price (about a minute),
+// then Add works like on the other devnet pools.
+function EnableDevnet({ pool, onReady }: { pool: string; onReady: () => Promise<void> }) {
+  const [job, setJob] = useState<StageJob>();
+  const [err, setErr] = useState("");
+  const running = job?.state === "running";
+  useEffect(() => {
+    v3.lpEnableStatus(pool).then(setJob, () => {});
+  }, [pool]);
+  useEffect(() => {
+    if (!running) return;
+    const t = setInterval(() => {
+      v3.lpEnableStatus(pool).then((j) => {
+        setJob(j);
+        if (j.state === "done") onReady();
+      }, (e) => setErr((e as Error).message));
+    }, 4000);
+    return () => clearInterval(t);
+  }, [running, pool, onReady]);
+  const start = async () => {
+    setErr("");
+    try {
+      const j = await v3.lpEnable(pool);
+      setJob(j);
+      if (j.state === "done") onReady();
+    } catch (e) { setErr((e as Error).message); }
+  };
+  return (
+    <Alert tone={job?.state === "error" || err ? "bad" : "info"} title={running ? "Setting up on devnet…" : "Not on devnet yet"}>
+      {running ? (
+        <>Creating a test token and a devnet DLMM pool at this pool&apos;s mainnet price, with seed liquidity. This takes a minute or two{job?.started ? ` (started ${new Date(job.started).toLocaleTimeString("en-US")})` : ""}; Add turns on when it is done.</>
+      ) : (
+        <>
+          Live quote from mainnet data. This pool has no devnet copy yet, so Add is off. Set one up to LP it on devnet: a test token priced from this pool, settled on mainnet data like every Safliq market.{" "}
+          <button className="sf-mini" onClick={start} style={{ marginLeft: 6 }}>Enable on devnet</button>
+        </>
+      )}
+      {(err || job?.error) && <div style={{ marginTop: 6 }}>{err || job?.error}</div>}
+    </Alert>
   );
 }

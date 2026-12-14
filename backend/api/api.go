@@ -211,11 +211,18 @@ func (s *Server) pools(w http.ResponseWriter, r *http.Request) {
 		sort.SliceStable(list, func(i, j int) bool { return list[i].Heat.Score > list[j].Heat.Score })
 	} // otherwise the scan order: net APR after cover at X = 30%
 	total := len(list)
-	from := (page - 1) * PerPage
+	from, n := (page-1)*PerPage, PerPage
+	// offset/limit (Explore: 60 first, then 21 per "Load more"), capped at 60.
+	if o, err := strconv.Atoi(r.URL.Query().Get("offset")); err == nil && o >= 0 {
+		from = o
+	}
+	if l, err := strconv.Atoi(r.URL.Query().Get("limit")); err == nil && l > 0 {
+		n = min(l, 60)
+	}
 	if from > total {
 		from = total
 	}
-	to := min(from+PerPage, total)
+	to := min(from+n, total)
 	cards := make([]Card, 0, to-from)
 	for _, e := range list[from:to] {
 		cards = append(cards, s.card(r.Context(), e))
