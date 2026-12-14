@@ -209,7 +209,7 @@ cd web && npx tsx --test lib/payout.test.ts   # shared payout vectors
 | `scripts/` | Devnet staging (`stage.ts`) and the end-to-end Add LP + cover check (`e2e.ts`) |
 | `deployments/` | Addresses written by the scripts; the replay window |
 | `vectors/` | Payout and Predict split vectors shared by Rust, Go and TypeScript |
-| `docs/` | Decisions log, progress log, validation outputs, deploy guide, video script |
+| `docs/` | Decisions log, progress log, validation outputs, deploy guide, screenshots |
 
 The program, keeper and web code started from the same team's earlier project, **Parachute** (liquidation cover). The code was reused; the product, pricing and program logic are new. Parachute's deployment was never touched.
 

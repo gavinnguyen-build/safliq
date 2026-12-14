@@ -89,3 +89,6 @@ Rebuilt all six screens against `Safliq UI UX (1).html` (adds a Predict screen).
   - Plan said "Net APR after cover" with cover off; it now says "Net APR, LP only".
 - Ran: `go test ./api/... ./coingecko/...` ok, `tsc` clean, eslint shows only the 3 errors that predate this change. 112 of 112 logos loaded on the first Explore page.
 - Seen, not changed: CoinGecko usage projects about 485k calls a month, over the 400k warning line (fine for the judging window); devnet RPC 429s are absorbed by endpoint rotation.
+
+## 2026-12-15 — Repo cleanup
+Removed files nothing references: Parachute-era mockups and logos, the M0 fork map, the v1 video script (the video lives outside the repo), 7 old screenshots, create-next-app boilerplate (default SVGs, web/README.md) and 11 unused Satoshi weights (the CSS loads only the variable font). Kept: validation outputs in docs/g0 and docs/m2 (evidence for SPEC 6.8/6.9), localnet configs (used by stage.ts and e2e.ts), web/AGENTS.md (Next 16 notes for coding agents). `tsc` and `next build` pass after the removal.
