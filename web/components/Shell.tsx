@@ -114,17 +114,17 @@ export function Alert({ tone = "warn", title, children, action }: { tone?: "warn
   );
 }
 
-/** The REPLAY notice for the demo market (SPEC 12): pool and time range. */
+/** The REPLAY label for the demo market (SPEC 12, invariant 7): a compact
+ *  tag; the pool and time range are in its tooltip and it links to the data. */
 export function ReplayAlert() {
   const app = useApp();
   const r = app.cfg?.replay;
   if (!r) return null;
+  const tip = `Real CoinGecko minute candles of pool ${r.pool}, ${r.start.replace("T", " ").slice(0, 16)} to ${r.end.replace("T", " ").slice(0, 16)} UTC, played back in real time. Only this market replays; every other market is live.`;
   return (
-    <Alert tone="warn" title={<>REPLAY · {r.name}</>}
-      action={<a className="sf-chip btn" href={`https://www.geckoterminal.com/solana/pools/${r.pool}`} target="_blank" rel="noreferrer">Check the data</a>}>
-      Real CoinGecko minute candles of pool {r.pool.slice(0, 4)}…{r.pool.slice(-4)}, {r.start.replace("T", " ").slice(0, 16)} to {r.end.replace("T", " ").slice(0, 16)} UTC, played back in real time
-      {r.started ? ` since ${new Date(r.started_at!).toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" })}` : " (not started)"}. Only this market replays; every other market is live.
-    </Alert>
+    <a className="sf-replaytag" href={`https://www.geckoterminal.com/solana/pools/${r.pool}`} target="_blank" rel="noreferrer" title={tip}>
+      REPLAY · {r.name} · {r.start.slice(0, 10)}
+    </a>
   );
 }
 

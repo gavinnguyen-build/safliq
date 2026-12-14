@@ -158,14 +158,15 @@ export function Predict() {
     for (const x of newToks) n.add(x.symbol);
     return { core: [...c].sort((a, b) => (a === "SOL" ? -1 : b === "SOL" ? 1 : a.localeCompare(b))), fresh: [...n].sort() };
   }, [rows, newToks]);
-  const syms = [...core, ...fresh];
-  const cur = sym || syms[0] || "";
+  const cur = sym || core[0] || "";
+  // Only the majors are listed; a new token is reached through the search
+  // box and shows as a chip while it is selected.
+  const syms = core.includes(cur) || !cur ? core : [...core, cur];
   const curNew = newToks.find((x) => x.symbol === cur);
   const mine = rows.filter((r) => r.meta?.symbol === cur).sort((a, b) => b.round.OpenTS - a.round.OpenTS);
   const open = mine.find((r) => r.round.Status === 0 && now >= r.round.OpenTS && now < r.round.LockTS && r.meta);
   const measuring = mine.find((r) => r.round.Status === 0 && now >= r.round.LockTS && r.meta);
   const shown = open ?? measuring;
-  const past = mine.filter((r) => r !== open && r !== measuring);
   const tok = tokens[cur];
   const f = fmtFor(shown?.meta ?? (curNew ? { kind: "new", supply: curNew.check.supply } : undefined));
   const isNew = fresh.includes(cur);
@@ -200,6 +201,13 @@ export function Predict() {
   const total = totals.reduce((a, b) => a + b, 0);
   const lands = open && pick !== null ? multiple(open.round.Totals, pick, stake) * stake : 0;
   const myNow = (shown?.my_bets ?? []);
+  // Winnings and refunds not yet claimed, across every round of every token.
+  const claimable = rows.flatMap((r) => {
+    const st = r.round.Status;
+    const refund = st === 2 || st === 3;
+    return (r.my_bets ?? []).filter((b) => !b.Claimed && ((st === 1 && b.Range === r.round.Winner) || refund)).map((b) => ({ r, b }));
+  });
+  const claimTotal = claimable.reduce((a, { r, b }) => a + (r.round.Status === 1 ? usdc(Number(winnerPayout(BigInt(b.Amount), BigInt(r.round.Losing), BigInt(r.round.Winning)))) : usdc(b.Amount)), 0);
 
   return (
     <>
@@ -208,13 +216,12 @@ export function Predict() {
       {keeper.err && <Alert tone="warn" title="Keeper">{keeper.err}</Alert>}
 
       <div className="sf-tokchips">
-        {syms.map((s, idx) => {
+        {syms.map((s) => {
           const t = tokens[s];
           const h = hue(s);
           const ch = t?.change_24h;
           return (
             <span key={s} style={{ display: "contents" }}>
-              {idx === core.length && fresh.length > 0 && <span className="sf-tokdiv">New tokens</span>}
               <button className={s === cur ? "on" : ""} onClick={() => { setSym(s); setPick(null); }} title={t?.source ? `24h change of the reference pool · ${t.source}` : undefined}>
                 <span className="c" style={{ background: `linear-gradient(135deg,hsl(${h} 80% 80%),hsl(${(h + 60) % 360} 70% 62%))` }}>{s.slice(0, 1)}</span>
                 {s}
@@ -277,10 +284,6 @@ export function Predict() {
                   </button>
                 );
               })}
-              <span className="sf-src" style={{ padding: "12px 22px 16px", display: "block" }} title={shown.meta!.range_source}>
-                Ranges at P_ref·e^(kσ), k = −1.5…+1.5, σ15 {(shown.meta!.sigma_15m * 100).toFixed(2)}%.
-                {shown.meta!.supply && shown.meta!.kind === "new" && <> Market cap = price × {Math.round(shown.meta!.supply.value).toLocaleString("en-US")} tokens, the mainnet mint&apos;s supply at open ({shown.meta!.supply.source}).</>} Settled on the 5-minute TWAP of the token&apos;s reference pool from CoinGecko. Winners split 80% of the losing stakes, 20% goes to the cover vault; no winner: every bet is refunded. <span className="sf-bot">BOT</span> = Safliq demo bettor.
-              </span>
             </section>
           )}
         </div>
@@ -311,35 +314,12 @@ export function Predict() {
             </div>
           </section>
 
-          <section className="sf-box">
-            <h2>Last rounds</h2>
-            {past.slice(0, 8).map((r) => {
-              const st = r.round.Status;
-              const refund = st === 2 || st === 3;
-              const win = st === 1 && r.meta ? rangeLabel(r.meta.edges_usd, r.round.Winner, fmtFor(r.meta)) : refund ? "Refunded" : now >= r.round.LockTS ? "Measuring" : "—";
-              const mineHere = r.my_bets ?? [];
-              let res = 0;
-              for (const b of mineHere) {
-                if (st === 1 && b.Range === r.round.Winner) res += usdc(Number(winnerPayout(BigInt(b.Amount), BigInt(r.round.Losing), BigInt(r.round.Winning)))) - usdc(b.Amount);
-                else if (st === 1) res -= usdc(b.Amount);
-              }
-              const claimable = mineHere.filter((b) => !b.Claimed && ((st === 1 && b.Range === r.round.Winner) || refund));
-              return (
-                <div key={r.round.Address} className="sf-lastr" title={r.meta?.settlement ? `${r.meta.settlement.source}\n${r.meta.settlement.evidence}` : `Round ${r.round.Address}`}>
-                  <span style={{ color: "#A9A4C2" }}>{hhmm(r.round.CloseTS)}</span>
-                  <span style={{ fontWeight: 500, color: refund ? "#A9A4C2" : undefined }}>{win}</span>
-                  {claimable.length > 0 ? (
-                    <button className="sf-mini" style={{ marginRight: 0 }} onClick={() => claimable.forEach((b) => claim(r, b.Address))}>Claim</button>
-                  ) : mineHere.length > 0 && st === 1 ? (
-                    <span style={{ color: res >= 0 ? "#6EE7B0" : "#FF9EAD" }}>{(res >= 0 ? "+" : "−") + fmtUsd(Math.abs(res), 0)}</span>
-                  ) : (
-                    <span style={{ color: "#C9BEFF" }} title="Total staked in the round">{fmtUsd(usdc(r.total), 0)}{r.bot_stake.some((x) => x > 0) && <span className="sf-bot" style={{ marginLeft: 6 }}>BOT</span>}</span>
-                  )}
-                </div>
-              );
-            })}
-            {past.length === 0 && <div className="sf-lastr"><span className="muted">No past rounds.</span></div>}
-          </section>
+          {claimable.length > 0 && (
+            <section className="sf-side-card" style={{ padding: "20px 24px", gap: 12 }}>
+              <div className="sf-row"><span style={{ fontSize: 13, color: "#A9A4C2" }}>To claim</span><b style={{ fontSize: 20, color: "#6EE7B0" }}>{fmtUsd(claimTotal)}</b></div>
+              <button className="sf-btn" onClick={() => claimable.forEach(({ r, b }) => claim(r, b.Address))}>Claim</button>
+            </section>
+          )}
         </aside>
       </div>
     </>

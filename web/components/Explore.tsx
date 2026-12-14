@@ -272,7 +272,7 @@ export function Explore() {
         <div className="sf-empty">{tab === "hot" ? "No pool is hot right now" : "No pools match"}</div>
       )}
       {more && !loading && (
-        <div className="sf-more"><button onClick={() => load(cards.length)}>Load {Math.min(MORE, last.total - cards.length)} more</button></div>
+        <div className="sf-more"><button onClick={() => load(cards.length)}>Load more</button></div>
       )}
 
       <div className="sf-note">

@@ -382,3 +382,5 @@ input[type=range] { accent-color: var(--brand); width: 100%; }
 .sf-ckrow .ok { color: #7ef0be; font-weight: 600; }
 .sf-ckrow .no { color: #ff9ead; font-weight: 600; }
 .sf-ckrow .warn { color: #ffd27a; font-weight: 600; }
+
+.sf-replaytag { align-self: flex-start; display: inline-flex; align-items: center; height: 26px; padding: 0 12px; border-radius: 999px; background: #24170f; border: 1px solid #4a3218; color: #ffc29e; font-size: 12px; font-weight: 600; text-decoration: none; }

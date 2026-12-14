@@ -118,7 +118,7 @@ export function VaultPage() {
 
   return (
     <>
-      <PageHead title="Vault" right={price ? <span className="sf-pillbig" title="NAV per share token (sfLP), from the devnet vault account">sfLP <b>{price.toFixed(4)}</b></span> : null} />
+      <PageHead title="Vault" />
       {err && <Alert tone="bad" title="Vault unavailable">{err}</Alert>}
 
       <div className="sf-kpis">

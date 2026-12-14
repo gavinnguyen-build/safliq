@@ -6,7 +6,7 @@ import { useWalletModal } from "@solana/wallet-adapter-react-ui";
 import { PublicKey } from "@solana/web3.js";
 import { COVER_STATUS, fmtPx, fmtUsd, prov, usdc, v3, type PositionRow } from "@/lib/safliq";
 import { buildClose, buildSwapBack, tokenBalance } from "@/lib/tx";
-import { Alert, PageHead, ReplayAlert, useApp } from "./Shell";
+import { Alert, PageHead, useApp } from "./Shell";
 
 // Position value share at P/P0 = r from the quoter's 16-point curve (SPEC 5.2).
 function vAt(curve: number[], r: number): number {
@@ -146,7 +146,6 @@ export function Positions() {
   return (
     <>
       <PageHead title="Positions" />
-      {rows.some(isReplay) && <ReplayAlert />}
       {!owner && <Alert tone="info" title="Connect a wallet" action={<button className="sf-chip btn" onClick={() => walletModal.setVisible(true)}>Connect wallet</button>}>Your covered positions show here.</Alert>}
       {err && <Alert tone="bad" title="Could not load positions">{err}</Alert>}
       {priceErr && <Alert tone="warn" title="Live price unavailable">{priceErr}</Alert>}
