@@ -264,7 +264,7 @@ export function PlanPage({ pool }: { pool: string }) {
                   </div>
                 </>
               ) : (
-                ev && <span className="sf-row warn">{ev.cover_paused ? "Cover paused: " + ev.cover_paused : `No cover for the ${ev.tier ?? ev.status} tier. LP only.`}</span>
+                ev && <span className="sf-row warn">{ev.cover_paused ? "Cover paused: " + ev.cover_paused : !ev.tenor_sec ? `No cover for the ${ev.tier ?? ev.status} tier. LP only.` : `No cover for this pool: ${(ev.reasons ?? []).join("; ") || "not eligible"}. LP only.`}</span>
               )}
               {capped && <span className="sf-row bad">{plan?.cover_error}</span>}
             </div>
@@ -297,7 +297,7 @@ export function PlanPage({ pool }: { pool: string }) {
               </div>
             ) : (
               <div className="sf-big">
-                <span className="l" style={{ color: goodApr ? "#6EE7B0" : "#FF9EAD" }}>{coverOn ? "Net APR after cover" : "Net APR, LP only"}</span>
+                <span className="l" style={{ color: goodApr ? "#6EE7B0" : "#FF9EAD" }}>{coverOn && coverAvail ? "Net APR after cover" : "Net APR, LP only"}</span>
                 <span className="v" style={{ color: goodApr ? "#F2F0FA" : "#FF9EAD" }} title={`${fmtUsd(pl.earn_per_day_usd)} per day on ${fmtUsd(amount, 0)}, entry cost spread over a ${hold}-day hold`}>{fmtPct(pl.net_apr_after_cover, 0)}</span>
                 <span className="sf-hold" title="Holding period: entry and exit cost are spread over it (SPEC 6.5)">
                   held

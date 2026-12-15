@@ -388,3 +388,8 @@ input[type=range] { accent-color: var(--brand); width: 100%; }
 /* Token logos (TokenGlyph) sit inside the letter avatars. */
 .sf-hero .coin, .sf-tokchips .c { position: relative; overflow: hidden; }
 .sf-coins span { overflow: hidden; }
+/* Phones: the side column takes the full width instead of 320-400px. */
+@media (max-width: 720px) {
+  .sf-aside, .sf-side-card { flex: 1 1 100%; max-width: 100%; min-width: 0; }
+  .sf-colmain { min-width: 0; }
+}

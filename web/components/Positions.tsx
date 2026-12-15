@@ -68,7 +68,7 @@ function Ring({ start, end, now, tenor }: { start: number; end: number; now: num
       <div>
         <span className="l">{now >= end ? "Settling" : "Cover ends in"}</span>
         <span className="v">{left(end - now)}</span>
-        <span className="s" title={`Expiry ${d.toISOString().slice(0, 16).replace("T", " ")} UTC`}>of {tenor}</span>
+        <span className="s" title={`Expiry ${d.toISOString().slice(0, 16).replace("T", " ")} UTC: the ${tenor} term, rounded up to the 5-minute expiry grid`}>of {left(end - start)}</span>
       </div>
     </div>
   );
@@ -164,6 +164,7 @@ export function Positions() {
         const move = spot ? spot / entry - 1 : undefined;
         const value = spot ? usdc(c.V0) * vAt(c.Curve, spot / entry) : undefined;
         const [a] = pairName(r).split("/");
+        const closed = open[c.Position] === false; // withdrawn: the cover settles Void
         return (
           <section key={c.Address} className="sf-hero">
             <div className="main">
@@ -175,13 +176,15 @@ export function Positions() {
                     <span className="s">{fmtUsd(usdc(c.V0), 0)} · insurance {(c.CBps / 100).toFixed(0)}% · {tenorLabel(c.TenorSecs)} cover</span>
                   </div>
                 </div>
-                <span className="sf-status ok"><span className="sf-dot" />Covered</span>
+                {closed
+                  ? <span className="sf-status bad" title="The LP position was closed before expiry: this cover settles Void (SPEC 8)">Position closed · void at expiry</span>
+                  : <span className="sf-status ok"><span className="sf-dot" />Covered</span>}
               </div>
               <PriceChart r={r} />
               <div className="tiles">
                 <div title={prov(r.current_price_usd)}><span className="l">Token move</span><span className="v" style={{ color: move === undefined ? undefined : move < 0 ? "#FF9EAD" : "#7EF0BE" }}>{move === undefined ? "—" : (move >= 0 ? "+" : "−") + Math.abs(move * 100).toFixed(1) + "%"}</span></div>
-                <div title="Model value of your Spot range at the mainnet price (16-point curve)"><span className="l">Position value</span><span className="v">{value === undefined ? "—" : fmtUsd(value)}</span></div>
-                <div title={`${prov(r.current_payout_usdc)}\nIndicative: settles on the 15-minute TWAP at expiry`}><span className="l">Payout if it ended now</span><span className="v" style={{ color: "#6EE7B0" }}>{r.current_payout_usdc ? fmtUsd(r.current_payout_usdc.value) : "—"}</span></div>
+                <div title="Model value of your Spot range at the mainnet price (16-point curve)"><span className="l">Position value</span><span className="v">{value === undefined || closed ? "—" : fmtUsd(value)}</span></div>
+                <div title={`${prov(r.current_payout_usdc)}\nIndicative: settles on the 15-minute TWAP at expiry`}><span className="l">Payout if it ended now</span><span className="v" style={{ color: closed ? undefined : "#6EE7B0" }}>{closed ? "$0 (void)" : r.current_payout_usdc ? fmtUsd(r.current_payout_usdc.value) : "—"}</span></div>
                 <div title={`Locked in the vault at purchase · premium paid ${fmtUsd(usdc(c.Premium))}`}><span className="l">Max payout</span><span className="v" style={{ color: "#C9BEFF" }}>{fmtUsd(usdc(c.Coverage))}</span></div>
               </div>
             </div>

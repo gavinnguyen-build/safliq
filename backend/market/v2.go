@@ -166,6 +166,15 @@ func (d *Deps) Evaluate(v *View, cm *pricing.CoverModel, dec Decisions, c, amoun
 		e.Status, e.Reasons = StatusPaused, []string{e.Paused}
 	case !fok:
 		e.Status, e.Reasons = StatusUnavailable, []string{"fewer than 60 minute returns in the last 24h"}
+	case c == 0 && !v.Replay:
+		// The user turned cover off: the pool can still be covered, so the
+		// status follows the LP-only APR instead of "Cover unavailable"
+		// (which made the Plan page lock its cover switch).
+		if pl.NetAPR > 0 {
+			e.Status = StatusProtectable
+		} else {
+			e.Status = StatusNotWorth
+		}
 	case pl.Cover == nil:
 		e.Status, e.Reasons = StatusUnavailable, []string{pl.Why}
 	case v.Replay:
