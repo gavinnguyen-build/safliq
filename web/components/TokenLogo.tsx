@@ -57,8 +57,16 @@ export function useLogo(mint?: string): string | undefined {
 export function TokenGlyph({ symbol, mint }: { symbol: string; mint?: string }) {
   const src = useLogo(mint ?? QUOTE_MINTS[symbol]);
   const [bad, setBad] = useState<string>();
+  const [loaded, setLoaded] = useState<string>();
+  const letter = symbol === "USDC" ? "$" : symbol.slice(0, 1);
   if (src && bad !== src)
-    // eslint-disable-next-line @next/next/no-img-element
-    return <img src={src} alt={symbol} onError={() => setBad(src)} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", borderRadius: "50%", objectFit: "cover", background: "#0B0712" }} />;
-  return <>{symbol === "USDC" ? "$" : symbol.slice(0, 1)}</>;
+    // The letter stays visible until the image has loaded (the logo CDN can be slow).
+    return (
+      <>
+        {letter}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={src} alt={symbol} onLoad={() => setLoaded(src)} onError={() => setBad(src)} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", borderRadius: "50%", objectFit: "cover", background: "#0B0712", opacity: loaded === src ? 1 : 0, transition: "opacity .2s" }} />
+      </>
+    );
+  return <>{letter}</>;
 }

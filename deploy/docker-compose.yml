@@ -22,6 +22,7 @@ services:
       - /etc/ssl/certs:/etc/ssl/certs:ro
     mem_limit: 1200m
     logging: { driver: json-file, options: { max-size: "20m", max-file: "3" } }
+    ports: ["18080:8080"]   # reached by the Vercel /api proxy
     networks: [edge]
   web:
     image: node:22-bookworm-slim
