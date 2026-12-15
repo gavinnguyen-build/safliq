@@ -92,3 +92,9 @@ Rebuilt all six screens against `Safliq UI UX (1).html` (adds a Predict screen).
 
 ## 2026-12-15 — Repo cleanup
 Removed files nothing references: Parachute-era mockups and logos, the M0 fork map, the v1 video script (the video lives outside the repo), 7 old screenshots, create-next-app boilerplate (default SVGs, web/README.md) and 11 unused Satoshi weights (the CSS loads only the variable font). Kept: validation outputs in docs/g0 and docs/m2 (evidence for SPEC 6.8/6.9), localnet configs (used by stage.ts and e2e.ts), web/AGENTS.md (Next 16 notes for coding agents). `tsc` and `next build` pass after the removal.
+
+## 2026-12-15 — Every unblocked pool on devnet
+- 175 new mirrors staged by `POST /api/lp/enable-batch` (08:42–11:31 UTC): 186 devnet markets in all, 142 with their own lookup table. Every unblocked pool in the scan (177) has a devnet copy; Plan sets one up on its own for pools that appear later.
+- Cost: about 17.3 SOL of devnet SOL (≈0.098 per mirror); deployer left with 1.25 SOL.
+- Checked: Add LP on tPunch (shared lookup table) and tbaton (own lookup table, 777-byte v0 tx) with `scripts/e2e.ts`; Plan for DOOMSDAY/SOL reports `devnet_enabled`; headless audit of Explore, Predict, Positions and that Plan: no errors.
+- One RPC change: devnet endpoints are tried sonic → onfinality → api.devnet.solana.com (the public one returned 429s for minutes at a time).
