@@ -31,7 +31,7 @@ import (
 const (
 	maxDynamicMarkets  = 250             // every unblocked Explore pool (~0.12 SOL each, user funded 2026-12-15)
 	minDeployerLamport = 5e8             // refuse below 0.5 SOL
-	stageTimeout       = 8 * time.Minute // per stage.ts run (one market, or one batch chunk)
+	stageTimeout       = 20 * time.Minute // per stage.ts run (one market, or one batch chunk)
 	batchChunk         = 6               // markets per stage.ts run in a batch
 )
 
