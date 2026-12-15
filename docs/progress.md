@@ -107,3 +107,7 @@ Drove every flow in headless Chrome with the demo wallet: faucet, Explore tabs/s
 - The ring said "6h 1m of 6h" (expiry rounds up to the 5-minute grid); it now shows the real window ("of 6h 2m").
 - Phones: the Plan/Predict/Vault side column was 380-400 px wide and scrolled sideways; it now takes the full width.
 Not testable locally: the no-wallet state, because `NEXT_PUBLIC_DEMO_WALLET` auto-connects the demo wallet.
+- Follow-up the same day, the flows left over:
+  - Claim: placed $1 on all 8 ranges of one SOL round through the UI. Range 7 won ($1 winning, $18 losing), and Claim paid $15.40 = 1 + 0.8 · 18, matching SPEC. The button then disappears.
+  - Replay cover: Restart the replay, then Add $300 with cover. It settled Paid +$5.18, and Positions shows it.
+  - No wallet: production build without `NEXT_PUBLIC_DEMO_WALLET` (the key is absent from `.next/static`). All 6 pages render with no errors, and every action opens the wallet picker.
