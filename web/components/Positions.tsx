@@ -146,7 +146,9 @@ export function Positions() {
     }
   };
 
-  const active = rows.filter((r) => r.cover.Status === 0);
+  // Live covers first, newest first; covers whose LP position was closed (void at expiry) go last.
+  const active = rows.filter((r) => r.cover.Status === 0)
+    .sort((x, y) => Number(open[x.cover.Position] === false) - Number(open[y.cover.Position] === false) || y.cover.CreatedAt - x.cover.CreatedAt);
   const past = rows.filter((r) => r.cover.Status !== 0).sort((a, b) => b.cover.ExpiryTS - a.cover.ExpiryTS);
 
   return (
