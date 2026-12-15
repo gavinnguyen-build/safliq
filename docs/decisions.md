@@ -117,3 +117,6 @@ User asked to remove the "Every tier and tenor tested" and "Why our first pricin
 - How: `POST /api/lp/enable-batch` (operator only: needs `X-Admin-Token` = `ADMIN_TOKEN`, 404 when unset) stages 6 markets per `stage.ts` run; `stage.ts` takes `ONLY=` so a run touches just its markets. A lookup table holds at most 256 addresses (about 41 markets), so a market that no longer fits the shared table gets its own (`lookup_table` on the market); `buildLP` uses both.
 - Keeper: `update_price` is display-only (SPEC 8.4) and unread for mirrors, so it is posted only for the staged (non-dynamic) markets; posting it every 20 s for 200 mirrors would spend oracle SOL for nothing. `TokenPrices` chunks at 30 addresses; Positions asks prices only for the owner's active covers.
 - Measured: 3-pool test batch in 2 min 14 s (one RPC retry), 0.098 SOL per mirror; Add LP on the new tPunch mirror went through (`scripts/e2e.ts`, tx 3pD8KC…).
+
+## 2026-12-15 — Public deploy has no demo wallet
+Choice: the hosted build (safliq.vatanta.xyz) is built with `NEXT_PUBLIC_DEMO_WALLET` empty; visitors connect Phantom/Solflare. Reason: a `NEXT_PUBLIC_` value ships in the browser bundle, so anyone could take the demo key and drain its devnet SOL. Checked that the key string is absent from `.next/static` and `.next/standalone`.

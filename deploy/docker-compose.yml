@@ -1,0 +1,41 @@
+# Safliq (devnet hackathon demo). Separate stack; joins the teaschool Caddy network
+# only so Caddy can proxy safliq.vatanta.xyz. Remove the Caddy block to take it offline.
+name: safliq
+services:
+  api:
+    image: node:22-bookworm-slim
+    container_name: safliq-api
+    restart: unless-stopped
+    working_dir: /opt/safliq/backend
+    command: ["./api"]
+    env_file: /opt/safliq/backend/.env
+    environment:
+      LISTEN: 0.0.0.0:8080
+      DEMO_MODE: "true"
+      QUOTER_KEYPAIR: ../.keys/quoter.json
+      ORACLE_KEYPAIR: ../.keys/oracle.json
+      BOT_KEYPAIR: ../.keys/bot.json
+      DEPLOYMENT_FILE: ../deployments/devnet.json
+      DEVNET_RPC_URL: https://api.devnet.sonic.game,https://solana-devnet.api.onfinality.io/public,https://api.devnet.solana.com
+    volumes:
+      - /opt/safliq:/opt/safliq
+      - /etc/ssl/certs:/etc/ssl/certs:ro
+    mem_limit: 1200m
+    logging: { driver: json-file, options: { max-size: "20m", max-file: "3" } }
+    networks: [edge]
+  web:
+    image: node:22-bookworm-slim
+    container_name: safliq-web
+    restart: unless-stopped
+    working_dir: /opt/safliq/web
+    command: ["node", "server.js"]
+    environment: { HOSTNAME: 0.0.0.0, PORT: "3000", NODE_ENV: production }
+    volumes:
+      - /opt/safliq/web:/opt/safliq/web:ro
+    mem_limit: 400m
+    logging: { driver: json-file, options: { max-size: "10m", max-file: "3" } }
+    networks: [edge]
+networks:
+  edge:
+    name: teaschool_default
+    external: true
