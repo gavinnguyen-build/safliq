@@ -15,6 +15,7 @@ Built for the CoinGecko × Superteam hackathon (Long Tail track).
 ## Contents
 
 - [Live on devnet](#live-on-devnet)
+- [Screenshots](#screenshots)
 - [How CoinGecko API is used](#how-coingecko-api-is-used)
 - [How Solana is used](#how-solana-is-used)
 - [How Safliq makes money](#how-safliq-makes-money)
@@ -41,6 +42,14 @@ Built for the CoinGecko × Superteam hackathon (Long Tail track).
 | BOT bettor (tagged in the UI) | [`EZJRGYs12uLDW8W4HtZ9tFKx5Wu5p9VQ9t7phmWRQWzE`](https://explorer.solana.com/address/EZJRGYs12uLDW8W4HtZ9tFKx5Wu5p9VQ9t7phmWRQWzE?cluster=devnet) |
 
 Markets, pools and the treasury are in [`deployments/devnet.json`](deployments/devnet.json).
+
+## Screenshots
+
+| Explore: every Meteora pool, scored from CoinGecko onchain data | Plan: LP with proportional cover (replay market) |
+| --- | --- |
+| ![Explore](docs/screenshots/explore.jpg) | ![Plan with cover](docs/screenshots/plan-cover.jpg) |
+| **Predict: 15-minute parimutuel rounds** | **Positions: settled covers, paid on the 15-minute TWAP** |
+| ![Predict](docs/screenshots/predict.jpg) | ![Positions](docs/screenshots/positions.jpg) |
 
 ## How CoinGecko API is used
 
@@ -162,12 +171,15 @@ The window is in `deployments/replay.json`.
 
 ## Run it in 2 minutes
 
-Requirements: Go 1.27, Node 20+, a CoinGecko Pro API key (Analyst plan), a Solana wallet on devnet (Phantom or Solflare).
+No setup needed to try it: **https://safliq.vercel.app** runs the same code against the deployed devnet program.
+
+To run it yourself: Go 1.27, Node 20+, a CoinGecko Pro API key (Analyst plan), a Solana wallet on devnet (Phantom or Solflare).
 
 ```bash
 # 1. Backend (API + keeper)
 cd backend
 cp .env.example .env            # set COINGECKO_API_KEY; keypair paths for ORACLE/QUOTER/BOT
+mkdir -p data && cp validated/calibration_v3.json data/ && gunzip -c validated/sample_v3.json.gz > data/sample_v3.json   # validated cover model inputs
 set -a && . ./.env && set +a
 go run ./cmd/api                # http://127.0.0.1:8080, keeper starts when the deployment and keys are present
 
@@ -181,7 +193,7 @@ npm install && npm run dev      # http://localhost:3000
 Then:
 
 1. Connect a devnet wallet and press **tUSDC +** (faucet).
-2. **Explore → SOL/USDC → Add with cover**, or open any new pool and press **Enable on devnet**, then **Add**.
+2. **Explore → any Protectable pool → Add** (with or without cover). Every unblocked pool already has a devnet mirror; a pool that appears later gets one from **Enable on devnet**.
 3. **Predict:** pick a range and bet, or **Check a new token** by symbol or mint.
 4. **Positions:** watch the live payout estimate.
 5. **Vault:** deposit as an underwriter.

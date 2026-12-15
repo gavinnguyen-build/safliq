@@ -211,7 +211,7 @@ export function Shell() {
           </nav>
           <div className="sf-side-foot">
             <span>Devnet only. Every market number comes from mainnet pools via CoinGecko onchain data.</span>
-            <a href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer">Data by CoinGecko</a>
+            <a href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer">Data by CoinGecko API</a>
           </div>
         </aside>
         <main className="sf-main">

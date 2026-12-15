@@ -120,3 +120,8 @@ User asked to remove the "Every tier and tenor tested" and "Why our first pricin
 
 ## 2026-12-15 — Public deploy has no demo wallet
 Choice: the hosted build (safliq.vatanta.xyz) is built with `NEXT_PUBLIC_DEMO_WALLET` empty; visitors connect Phantom/Solflare. Reason: a `NEXT_PUBLIC_` value ships in the browser bundle, so anyone could take the demo key and drain its devnet SOL. Checked that the key string is absent from `.next/static` and `.next/standalone`.
+
+## 2026-12-15 — Repo goes public
+- Satoshi font files removed from the repo (and from history before publishing); the web loads Satoshi from Fontshare's CDN. Reason: the font license does not allow redistributing the files.
+- The validated Cover v2 inputs (`calibration_v3.json`, `sample_v3.json` gzipped) are back in the repo under `backend/validated/`, byte-identical (SHA256SUMS), so a fresh clone can start the API. No value changed.
+- Attribution reads "Data by CoinGecko API" (hackathon rules).

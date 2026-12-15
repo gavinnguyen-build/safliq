@@ -1,13 +1,6 @@
-/* Safliq. Brand: Satoshi, #836EF9 on #0B0712, hexagon S logo.
+/* Safliq. Brand: Satoshi (loaded from Fontshare in app/layout.tsx), #836EF9 on #0B0712, hexagon S logo.
  * Layout and colors follow "Safliq UI UX.html" (Explore board).
  */
-@font-face {
-  font-family: Satoshi;
-  src: url("/fonts/Satoshi-Variable.woff2") format("woff2");
-  font-weight: 300 900;
-  font-style: normal;
-  font-display: swap;
-}
 
 :root {
   --bg: #0b0712;
