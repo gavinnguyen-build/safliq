@@ -30,6 +30,8 @@ Built for the CoinGecko × Superteam hackathon (Long Tail track).
 
 ## Live on devnet
 
+**App: https://safliq.vercel.app** (Solana devnet; connect Phantom or Solflare set to devnet, then use the faucet for tUSDC).
+
 | | Address |
 | --- | --- |
 | Program | [`a7RDWmv8KM4GisHxPc24jpjnZKsneNLUoS9HKAj8gFs`](https://explorer.solana.com/address/a7RDWmv8KM4GisHxPc24jpjnZKsneNLUoS9HKAj8gFs?cluster=devnet) |
