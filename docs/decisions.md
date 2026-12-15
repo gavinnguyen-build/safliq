@@ -111,3 +111,9 @@ User asked to remove the "Every tier and tenor tested" and "Why our first pricin
 - Choice: removed the G0/v1 gate logs, the M2 validation outputs and the README screenshots; references in README, SPEC, `pricing/params.go` and `cmd/validate` now point to `GET /api/calibration` and `data/calibration_v3.json`.
 - Effect: the validated result (`backend/data/calibration_v3.json`) is no longer committed. It stays on the build machine (gitignored data dir, copied into the Docker image) and in git history (commit before this one). A host built from a fresh clone needs `backend/data/` copied over; the validation is not rerun (SPEC 6.8, one shot).
 - SPEC 16 lists screenshots in the README; dropped at the user's request.
+
+## 2026-12-15 — Devnet mirrors for every unblocked pool (user request, user funded 20 SOL)
+- Choice: stage a devnet mirror for every Explore pool that is not blocked (170 at the time), and set one up automatically when Plan opens a pool that still has none (no button). Cap raised from 12 to 250 on-demand mirrors; the 0.5 SOL deployer floor stays.
+- How: `POST /api/lp/enable-batch` (operator only: needs `X-Admin-Token` = `ADMIN_TOKEN`, 404 when unset) stages 6 markets per `stage.ts` run; `stage.ts` takes `ONLY=` so a run touches just its markets. A lookup table holds at most 256 addresses (about 41 markets), so a market that no longer fits the shared table gets its own (`lookup_table` on the market); `buildLP` uses both.
+- Keeper: `update_price` is display-only (SPEC 8.4) and unread for mirrors, so it is posted only for the staged (non-dynamic) markets; posting it every 20 s for 200 mirrors would spend oracle SOL for nothing. `TokenPrices` chunks at 30 addresses; Positions asks prices only for the owner's active covers.
+- Measured: 3-pool test batch in 2 min 14 s (one RPC retry), 0.098 SOL per mirror; Add LP on the new tPunch mirror went through (`scripts/e2e.ts`, tx 3pD8KC…).

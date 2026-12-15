@@ -29,9 +29,10 @@ import (
 // seed liquidity, init_market and the lookup table. One at a time.
 
 const (
-	maxDynamicMarkets  = 12  // SOL budget: ~0.3 SOL each from the deployer
-	minDeployerLamport = 5e8 // refuse below 0.5 SOL
-	stageTimeout       = 8 * time.Minute
+	maxDynamicMarkets  = 250             // every unblocked Explore pool (~0.12 SOL each, user funded 2026-12-15)
+	minDeployerLamport = 5e8             // refuse below 0.5 SOL
+	stageTimeout       = 8 * time.Minute // per stage.ts run (one market, or one batch chunk)
+	batchChunk         = 6               // markets per stage.ts run in a batch
 )
 
 type stageJob struct {
@@ -209,10 +210,17 @@ func (s *Server) dynamicMarket(ctx context.Context, pool string) (dynMarket, err
 		sym = sym[:10]
 	}
 	name := "t" + sym
+	taken := map[string]bool{}
 	if s.V3.Dep != nil {
-		if _, taken := s.V3.Dep.Markets[name]; taken {
-			name = name + v.Pool.Address[:4]
+		for n := range s.V3.Dep.Markets {
+			taken[n] = true
 		}
+	}
+	for _, m := range cur {
+		taken[m.Symbol] = true
+	}
+	if taken[name] {
+		name = name + v.Pool.Address[:4]
 	}
 	return dynMarket{Symbol: name, Mirrors: v.Symbol, MainnetPool: pool, MainnetMint: v.TokenMint, Decimals: int(v.Mint.Decimals),
 		Tier: tier, MaxTenor: tenor, MaxCovUSD: math.Max(0, e.CapUSD), Dynamic: true, AddedAt: time.Now().UTC().Format(time.RFC3339)}, nil
@@ -244,20 +252,32 @@ func readDynamic() ([]dynMarket, error) {
 	return out, nil
 }
 
-// runStage appends the market, runs stage.ts and reloads the deployment.
-func (s *Server) runStage(dm dynMarket) (string, error) {
+func (s *Server) runStage(dm dynMarket) (string, error) { return s.runStages([]dynMarket{dm}) }
+
+// runStages appends the markets, runs stage.ts on just those (ONLY) and
+// reloads the deployment.
+func (s *Server) runStages(dms []dynMarket) (string, error) {
 	cur, err := readDynamic()
 	if err != nil {
 		return "", err
 	}
-	have := false
-	for _, m := range cur {
-		if m.MainnetPool == dm.MainnetPool {
-			have = true
+	changed := false
+	var only []string
+	for _, dm := range dms {
+		have := false
+		for _, m := range cur {
+			if m.MainnetPool == dm.MainnetPool {
+				have = true
+				only = append(only, m.Symbol)
+			}
+		}
+		if !have {
+			cur = append(cur, dm)
+			only = append(only, dm.Symbol)
+			changed = true
 		}
 	}
-	if !have {
-		cur = append(cur, dm)
+	if changed {
 		b, _ := json.MarshalIndent(cur, "", "  ")
 		if err := os.WriteFile(dynPath(), b, 0o644); err != nil {
 			return "", err
@@ -271,7 +291,7 @@ func (s *Server) runStage(dm dynMarket) (string, error) {
 	for i, u := range strings.Split(env2("DEVNET_RPC_URL", "https://api.devnet.solana.com"), ",") {
 		cmd := exec.CommandContext(ctx, "npx", "tsx", "stage.ts")
 		cmd.Dir = stageDir()
-		cmd.Env = append(os.Environ(), "RPC_URL="+strings.TrimSpace(u), "CLUSTER=devnet")
+		cmd.Env = append(os.Environ(), "RPC_URL="+strings.TrimSpace(u), "CLUSTER=devnet", "ONLY="+strings.Join(only, ","))
 		var o []byte
 		o, err = cmd.CombinedOutput()
 		out = append(out, o...)
@@ -290,8 +310,10 @@ func (s *Server) runStage(dm dynMarket) (string, error) {
 	if err != nil {
 		return string(out), err
 	}
-	if _, _, ok := findPool(d, dm.MainnetPool); !ok {
-		return string(out), errors.New("stage.ts finished but the pool is not in the deployment file")
+	for _, dm := range dms {
+		if _, _, ok := findPool(d, dm.MainnetPool); !ok {
+			return string(out), fmt.Errorf("stage.ts finished but %s is not in the deployment file", dm.MainnetPool)
+		}
 	}
 	// Swap the deployment in: the API and the keeper read it by pointer.
 	s.V3.Dep = d
@@ -315,4 +337,100 @@ func tail(s string, n int) string {
 		return s[len(s)-n:]
 	}
 	return s
+}
+
+// POST /api/lp/enable-batch {"pools": [...]}: stages many mirrors in the
+// background, a few per stage.ts run, reloading the deployment after each
+// run. Operator only: it spends deployer SOL, so it needs the ADMIN_TOKEN
+// header and answers 404 when ADMIN_TOKEN is unset.
+func (s *Server) lpEnableBatch(w http.ResponseWriter, r *http.Request) {
+	tok := os.Getenv("ADMIN_TOKEN")
+	if tok == "" || r.Header.Get("X-Admin-Token") != tok {
+		http.NotFound(w, r)
+		return
+	}
+	if !s.needKeeper(w) {
+		return
+	}
+	var req struct {
+		Pools []string `json:"pools"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		httpError(w, err, http.StatusBadRequest)
+		return
+	}
+	go s.batchStage(req.Pools)
+	writeJSON(w, map[string]any{"queued": len(req.Pools)})
+}
+
+func (s *Server) batchStage(pools []string) {
+	ctx := context.Background()
+	for i := 0; i < len(pools); {
+		// Take the stager like a single Enable does, so the two never overlap.
+		stg.mu.Lock()
+		if stg.busy {
+			stg.mu.Unlock()
+			time.Sleep(5 * time.Second)
+			continue
+		}
+		stg.busy = true
+		stg.mu.Unlock()
+		var chunk []dynMarket
+		var jobs []*stageJob
+		for len(chunk) < batchChunk && i < len(pools) {
+			p := pools[i]
+			i++
+			if _, _, staged := s.V3.devnetMarket(p); staged {
+				continue
+			}
+			dm, err := s.dynamicMarket(ctx, p)
+			if err != nil {
+				s.Log.Warn("lp batch: skip", "pool", p, "err", err)
+				stg.mu.Lock()
+				stg.jobs[p] = &stageJob{Pool: p, State: "error", Error: err.Error(), Started: time.Now().UTC(), Finished: time.Now().UTC()}
+				stg.mu.Unlock()
+				if strings.Contains(err.Error(), "deployer has") || strings.Contains(err.Error(), "on-demand devnet pools are in use") {
+					i = len(pools) // out of SOL or cap: stop the batch
+					break
+				}
+				continue
+			}
+			// Reserve the symbol for the rest of this chunk.
+			if cur, err := readDynamic(); err == nil {
+				b, _ := json.MarshalIndent(append(cur, dm), "", "  ")
+				_ = os.WriteFile(dynPath(), b, 0o644)
+			}
+			j := &stageJob{Pool: p, Name: dm.Mirrors, State: "running", Started: time.Now().UTC()}
+			stg.mu.Lock()
+			stg.jobs[p] = j
+			stg.mu.Unlock()
+			chunk = append(chunk, dm)
+			jobs = append(jobs, j)
+		}
+		var out string
+		var err error
+		if len(chunk) > 0 {
+			out, err = s.runStages(chunk)
+		}
+		stg.mu.Lock()
+		for _, j := range jobs {
+			j.Finished, j.Log = time.Now().UTC(), tail(out, 600)
+			if _, _, ok := s.V3.devnetMarket(j.Pool); ok {
+				j.State = "done"
+			} else {
+				j.State = "error"
+				if err != nil {
+					j.Error = err.Error()
+				}
+			}
+		}
+		stg.busy = false
+		stg.mu.Unlock()
+		if err != nil {
+			s.Log.Error("lp batch: chunk failed", "err", err, "tail", tail(out, 400))
+		} else if len(chunk) > 0 {
+			s.Log.Info("lp batch: chunk staged", "markets", len(chunk), "done", i, "of", len(pools))
+		}
+	}
+	s.Log.Info("lp batch: finished", "pools", len(pools))
 }

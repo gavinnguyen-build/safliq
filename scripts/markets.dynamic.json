@@ -37,5 +37,57 @@
     "predict": false,
     "dynamic": true,
     "added_at": "2026-12-14T10:53:34Z"
+  },
+  {
+    "symbol": "tNOVA",
+    "mirrors": "NOVA",
+    "mainnet_pool": "DdUmes3RxaCd8EbMkt6QHcW5ER6sh18zF6DXWd8kbK2X",
+    "mainnet_mint": "AnAL9QQBFE3QiAnVDUXFUSutaNXei4msP6sV1npQpump",
+    "decimals": 6,
+    "tier": 1,
+    "max_tenor_secs": 21600,
+    "max_coverage_usd": 0,
+    "predict": false,
+    "dynamic": true,
+    "added_at": "2026-12-15T08:39:19Z"
+  },
+  {
+    "symbol": "tPunch",
+    "mirrors": "Punch",
+    "mainnet_pool": "HNPsPeDXAPN5keviUiJjzpGfATPNZb5PKpxtg1ex6kLp",
+    "mainnet_mint": "NV2RYH954cTJ3ckFUpvfqaQXU4ARqqDH3562nFSpump",
+    "decimals": 6,
+    "tier": 1,
+    "max_tenor_secs": 21600,
+    "max_coverage_usd": 0,
+    "predict": false,
+    "dynamic": true,
+    "added_at": "2026-12-15T08:42:52Z"
+  },
+  {
+    "symbol": "tETCHY",
+    "mirrors": "ETCHY",
+    "mainnet_pool": "3AVWFgZ2urZH62b7Lh7nSGjgymrmdb8N9LELvJ6vDmoN",
+    "mainnet_mint": "GM8EysYT8NRSsoULdeYShbRsUdhoUoiB9EN4eW3YETCH",
+    "decimals": 6,
+    "tier": 1,
+    "max_tenor_secs": 21600,
+    "max_coverage_usd": 0,
+    "predict": false,
+    "dynamic": true,
+    "added_at": "2026-12-15T08:42:54Z"
+  },
+  {
+    "symbol": "tSTONK",
+    "mirrors": "STONK",
+    "mainnet_pool": "zxTpi4BtaWX3mgdAPoezkMD1hxx8CdeCfrqXMWvSCLX",
+    "mainnet_mint": "6GmAFSYs4gk3FDao5FzzySQpPZaWsa4rUJHacpMpUNgx",
+    "decimals": 9,
+    "tier": 2,
+    "max_tenor_secs": 0,
+    "max_coverage_usd": 0,
+    "predict": false,
+    "dynamic": true,
+    "added_at": "2026-12-15T08:42:55Z"
   }
 ]

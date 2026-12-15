@@ -44,6 +44,7 @@ export type Deployment = {
 };
 
 export type DeployedMarket = {
+  lookup_table?: string; // own table when the shared one is full (stage.ts)
   mirrors: string;
   mainnet_pool: string;
   mainnet_mint: string;
@@ -221,8 +222,9 @@ export async function buildLP(
     );
   }
   const alts: AddressLookupTableAccount[] = [];
-  if (dep.lookup_table) {
-    const a = await conn.getAddressLookupTable(pk(dep.lookup_table));
+  for (const t of [dep.lookup_table, m.lookup_table]) {
+    if (!t) continue;
+    const a = await conn.getAddressLookupTable(pk(t));
     if (a.value) alts.push(a.value);
   }
   const { blockhash } = await conn.getLatestBlockhash("confirmed");

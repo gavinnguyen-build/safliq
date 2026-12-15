@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { useWalletModal } from "@solana/wallet-adapter-react-ui";
 import { PublicKey } from "@solana/web3.js";
@@ -367,36 +367,52 @@ export function Coins({ a, b, size = 34, mint, token }: { a: string; b: string; 
 function EnableDevnet({ pool, onReady }: { pool: string; onReady: () => Promise<void> }) {
   const [job, setJob] = useState<StageJob>();
   const [err, setErr] = useState("");
-  const running = job?.state === "running";
-  useEffect(() => {
-    v3.lpEnableStatus(pool).then(setJob, () => {});
+  const [waiting, setWaiting] = useState(false); // another pool is being set up
+  const running = job?.state === "running" || waiting;
+  // Opening a pool without a devnet copy sets one up at once: no click.
+  // onReady is an inline function in the parent: keep the latest in a ref so
+  // start (and the effects using it) stay stable across renders.
+  const ready = useRef(onReady);
+  useEffect(() => { ready.current = onReady; }, [onReady]);
+  const start = useCallback(async () => {
+    setErr("");
+    try {
+      const j = await v3.lpEnable(pool);
+      setWaiting(false);
+      setJob(j);
+      if (j.state === "done") ready.current();
+    } catch (e) {
+      const m = (e as Error).message;
+      if (/another pool is being enabled/.test(m)) setWaiting(true);
+      else { setWaiting(false); setErr(m); }
+    }
   }, [pool]);
+  useEffect(() => {
+    v3.lpEnableStatus(pool).then((j) => { setJob(j); if (j.state === "none") start(); }, () => {});
+  }, [pool, start]);
+  useEffect(() => {
+    if (!waiting) return;
+    const t = setTimeout(start, 10_000);
+    return () => clearTimeout(t);
+  }, [waiting, start]);
   useEffect(() => {
     if (!running) return;
     const t = setInterval(() => {
       v3.lpEnableStatus(pool).then((j) => {
         setJob(j);
-        if (j.state === "done") onReady();
+        if (j.state === "done") ready.current();
       }, (e) => setErr((e as Error).message));
     }, 4000);
     return () => clearInterval(t);
-  }, [running, pool, onReady]);
-  const start = async () => {
-    setErr("");
-    try {
-      const j = await v3.lpEnable(pool);
-      setJob(j);
-      if (j.state === "done") onReady();
-    } catch (e) { setErr((e as Error).message); }
-  };
+  }, [running, pool]);
   return (
-    <Alert tone={job?.state === "error" || err ? "bad" : "info"} title={running ? "Setting up on devnet…" : "Not on devnet yet"}>
+    <Alert tone={job?.state === "error" || err ? "bad" : "info"} title={running ? "Setting up on devnet…" : job?.state === "error" || err ? "Devnet setup failed" : "Preparing devnet…"}>
       {running ? (
-        <>Creating a test token and a devnet DLMM pool at this pool&apos;s mainnet price, with seed liquidity. This takes a minute or two{job?.started ? ` (started ${new Date(job.started).toLocaleTimeString("en-US")})` : ""}; Add turns on when it is done.</>
+        <>{waiting ? "Another pool is being set up first; this one starts right after. " : ""}Creating a test token and a devnet DLMM pool at this pool&apos;s mainnet price, with seed liquidity. This takes a minute or two{job?.started ? ` (started ${new Date(job.started).toLocaleTimeString("en-US")})` : ""}; Add turns on when it is done.</>
       ) : (
         <>
-          Live quote from mainnet data. This pool has no devnet copy yet, so Add is off. Set one up to LP it on devnet: a test token priced from this pool, settled on mainnet data like every Safliq market.{" "}
-          <button className="sf-mini" onClick={start} style={{ marginLeft: 6 }}>Enable on devnet</button>
+          Live quote from mainnet data. This pool&apos;s devnet copy {job?.state === "error" || err ? "could not be set up" : "is being prepared"}: a test token priced from this pool, settled on mainnet data like every Safliq market.{" "}
+          {(job?.state === "error" || err) && <button className="sf-mini" onClick={start} style={{ marginLeft: 6 }}>Try again</button>}
         </>
       )}
       {(err || job?.error) && <div style={{ marginTop: 6 }}>{err || job?.error}</div>}

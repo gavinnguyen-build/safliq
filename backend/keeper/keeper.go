@@ -47,6 +47,7 @@ type DeploymentMarket struct {
 	MaxCovUSD   float64 `json:"max_coverage_usd"`
 	Predict     bool    `json:"predict"`
 	Replay      bool    `json:"replay"`
+	Dynamic     bool    `json:"dynamic"` // an on-demand mirror (POST /api/lp/enable)
 }
 
 func LoadDeployment(path string) (*Deployment, error) {
@@ -212,9 +213,12 @@ func (k *Keeper) Tick(ctx context.Context) error {
 func scale(usd float64) uint64 { return uint64(math.Round(usd * onchain.PriceScale)) }
 
 func (k *Keeper) prices(ctx context.Context) error {
+	// update_price is a display value only (never settlement, SPEC 8.4) and
+	// nothing reads it for the on-demand mirrors: posting it every 20 s for
+	// a couple of hundred mirrors would only spend oracle SOL and RPC quota.
 	var mints []string
 	for _, m := range k.Dep.Markets {
-		if !m.Replay {
+		if !m.Replay && !m.Dynamic {
 			mints = append(mints, m.MainnetMint)
 		}
 	}
@@ -224,7 +228,7 @@ func (k *Keeper) prices(ctx context.Context) error {
 	}
 	var ixs []solana.Instruction
 	for _, m := range k.Dep.Markets {
-		if p := px[m.MainnetMint]; p > 0 && !m.Replay {
+		if p := px[m.MainnetMint]; p > 0 && !m.Replay && !m.Dynamic {
 			ixs = append(ixs, onchain.UpdatePrice(k.Addr, k.Oracle.PublicKey(), solana.MustPublicKeyFromBase58(m.Market), scale(p)))
 		}
 	}

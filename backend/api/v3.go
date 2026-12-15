@@ -23,6 +23,7 @@ import (
 	"github.com/gagliardetto/solana-go"
 	"github.com/gagliardetto/solana-go/rpc"
 
+	"safliq/backend/coingecko"
 	"safliq/backend/keeper"
 	"safliq/backend/market"
 	"safliq/backend/onchain"
@@ -78,6 +79,7 @@ func (s *Server) RoutesV3(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/predict/add", s.predictAdd)
 	mux.HandleFunc("POST /api/lp/enable", s.lpEnable)
 	mux.HandleFunc("GET /api/lp/enable", s.lpEnableStatus)
+	mux.HandleFunc("POST /api/lp/enable-batch", s.lpEnableBatch)
 	mux.HandleFunc("GET /api/positions", s.positions)
 	mux.HandleFunc("GET /api/vault", s.vault)
 	mux.HandleFunc("GET /api/route", s.route)
@@ -729,13 +731,22 @@ func (s *Server) positions(w http.ResponseWriter, r *http.Request) {
 		httpError(w, err, http.StatusBadGateway)
 		return
 	}
+	// Prices only for the markets this owner has an active cover on.
 	var mints []string
-	for _, m := range s.V3.Dep.Markets {
-		if !m.Replay {
-			mints = append(mints, m.MainnetMint)
+	seenMint := map[string]bool{}
+	for _, c := range cs {
+		if c.Owner.String() != owner || c.Status != onchain.StatusActive {
+			continue
+		}
+		if dm, ok := s.V3.devnetByMarket(c.Market.String()); ok && !dm.Replay && !seenMint[dm.MainnetMint] {
+			seenMint[dm.MainnetMint] = true
+			mints = append(mints, dm.MainnetMint)
 		}
 	}
-	px, prov, perr := s.Deps.CG.TokenPrices(r.Context(), mints)
+	px, prov, perr := map[string]float64{}, coingecko.Provenance{}, error(nil)
+	if len(mints) > 0 {
+		px, prov, perr = s.Deps.CG.TokenPrices(r.Context(), mints)
+	}
 	var out []map[string]any
 	for _, c := range cs {
 		if c.Owner.String() != owner {

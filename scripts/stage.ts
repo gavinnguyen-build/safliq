@@ -67,7 +67,14 @@ function envKey(name: string): string {
   return line.slice(name.length + 1).trim().replace(/^"|"$/g, "");
 }
 
-async function mainnetPrices(mints: string[]): Promise<Record<string, { price: number; asOf: string; source: string }>> {
+async function mainnetPrices(all: string[]): Promise<Record<string, { price: number; asOf: string; source: string }>> {
+  const out: Record<string, { price: number; asOf: string; source: string }> = {};
+  const uniq = [...new Set(all)];
+  for (let i = 0; i < uniq.length; i += 30) Object.assign(out, await pricesChunk(uniq.slice(i, i + 30)));
+  return out;
+}
+
+async function pricesChunk(mints: string[]): Promise<Record<string, { price: number; asOf: string; source: string }>> {
   const src = `/onchain/simple/networks/solana/token_price/${mints.join(",")}`;
   const res = await fetch("https://pro-api.coingecko.com/api/v3" + src, {
     headers: { "x-cg-pro-api-key": envKey("COINGECKO_API_KEY") },
@@ -132,6 +139,11 @@ async function main() {
   const dynFile = path.join(here, "markets.dynamic.json");
   if (!process.env.MARKETS && fs.existsSync(dynFile)) markets.push(...JSON.parse(fs.readFileSync(dynFile, "utf8")));
 
+  // ONLY=tA,tB stages just those markets (the API's on-demand mirrors), so a
+  // run does not walk every market already staged.
+  const only = process.env.ONLY ? new Set(process.env.ONLY.split(",").map((x) => x.trim()).filter(Boolean)) : null;
+  const todo = only ? markets.filter((m) => only.has(m.symbol)) : markets;
+
   const d = load();
   d.cluster = CLUSTER;
   d.rpc = RPC.includes("api-key") ? "(redacted)" : RPC;
@@ -194,10 +206,10 @@ async function main() {
   void vsAcc;
 
   // 2. Markets: test mint, DLMM pool at the mainnet price, liquidity, bin arrays.
-  const prices = await mainnetPrices(markets.filter((m) => !m.replay).map((m) => m.mainnet_mint));
-  for (const m of markets) if (m.replay) prices[m.mainnet_mint] = await replayPrice();
+  const prices = await mainnetPrices(todo.filter((m) => !m.replay && !d.markets?.[m.symbol]?.created_price_usd).map((m) => m.mainnet_mint));
+  for (const m of todo) if (m.replay) prices[m.mainnet_mint] = await replayPrice();
   d.markets = d.markets ?? {};
-  for (const m of markets) {
+  for (const m of todo) {
     const rec = (d.markets[m.symbol] = d.markets[m.symbol] ?? {});
     Object.assign(rec, { mirrors: m.mirrors, mainnet_pool: m.mainnet_pool, mainnet_mint: m.mainnet_mint, decimals: m.decimals, tier: m.tier, max_tenor_secs: m.max_tenor_secs, max_coverage_usd: m.max_coverage_usd, replay: !!m.replay, predict: !!m.predict, dynamic: !!(m as any).dynamic });
     if (!rec.test_mint) {
@@ -207,6 +219,7 @@ async function main() {
     }
     const mint = new PublicKey(rec.test_mint);
     const px = prices[m.mainnet_mint];
+    if (rec.created_price_usd === undefined && !px) throw new Error(`${m.symbol}: no mainnet price for ${m.mainnet_mint}`);
     rec.created_price_usd = rec.created_price_usd ?? px.price;
     rec.created_price_source = rec.created_price_source ?? px.source;
     rec.created_price_as_of = rec.created_price_as_of ?? px.asOf;
@@ -286,47 +299,70 @@ async function main() {
     save(d);
   }
 
-  // 5. Address lookup table for the Add LP transaction.
-  if (!d.lookup_table) {
+  // 5. Address lookup tables for the Add LP transaction. A table holds at
+  // most 256 addresses: the shared table takes the common accounts and the
+  // first markets; a market that no longer fits gets its own table with the
+  // common accounts and its 6 (rec.lookup_table).
+  const createAlt = async (): Promise<PublicKey> => {
     // recentSlot must be in the SlotHashes sysvar of the node that runs the
     // transaction: take a slot that produced a block (skipped slots are not
     // there), a few back from the tip so a lagging RPC node has it, and try
     // older ones if it is still refused.
     const tip = await conn.getSlot("finalized");
     const blocks = (await conn.getBlocks(tip - 60, tip, "finalized")).reverse();
-    let created: PublicKey | undefined;
     let lastErr: unknown;
     for (const slot of blocks.filter((_, i) => i >= 3).slice(0, 6)) {
       const [ix, alt] = AddressLookupTableProgram.createLookupTable({ authority: admin.publicKey, payer: admin.publicKey, recentSlot: slot });
       try {
         await sendAndConfirmTransaction(conn, new Transaction().add(ix), [admin]);
-        created = alt;
-        break;
+        return alt;
       } catch (e) {
         lastErr = e;
         if (!String(e).includes("not a recent slot")) throw e;
       }
     }
-    if (!created) throw lastErr ?? new Error("no recent slot accepted");
-    d.lookup_table = created.toBase58();
-    save(d);
-  }
-  {
-    // Extend the table with every address not in it yet (idempotent).
-    const alt = new PublicKey(d.lookup_table);
-    const addrs: PublicKey[] = [pid, vaultState, usdcMint, vault, treasury, escrow, TOKEN_PROGRAM_ID, SystemProgram.programId, ComputeBudgetProgram.programId, new PublicKey(d.dlmm_program)];
-    for (const m of Object.values<any>(d.markets)) {
-      const pool = await DLMM.create(conn, new PublicKey(m.lb_pair), { cluster: "devnet" });
-      addrs.push(new PublicKey(m.lb_pair), new PublicKey(m.market), new PublicKey(m.test_mint), pool.lbPair.reserveX, pool.lbPair.reserveY, pool.lbPair.oracle);
-    }
+    throw lastErr ?? new Error("no recent slot accepted");
+  };
+  const extendAlt = async (alt: PublicKey, addrs: PublicKey[]) => {
     const have = new Set(((await conn.getAddressLookupTable(alt)).value?.state.addresses ?? []).map((a) => a.toBase58()));
     const missing = addrs.filter((a, i) => !have.has(a.toBase58()) && addrs.findIndex((b) => b.equals(a)) === i);
     for (let i = 0; i < missing.length; i += 20) {
       const ix = AddressLookupTableProgram.extendLookupTable({ lookupTable: alt, authority: admin.publicKey, payer: admin.publicKey, addresses: missing.slice(i, i + 20) });
       await sendAndConfirmTransaction(conn, new Transaction().add(ix), [admin]);
     }
-    d.lookup_table_extended = have.size + missing.length;
+    return have.size + missing.length;
+  };
+  const common: PublicKey[] = [pid, vaultState, usdcMint, vault, treasury, escrow, TOKEN_PROGRAM_ID, SystemProgram.programId, ComputeBudgetProgram.programId, new PublicKey(d.dlmm_program)];
+  if (!d.lookup_table) {
+    d.lookup_table = (await createAlt()).toBase58();
     save(d);
+  }
+  {
+    const shared = new PublicKey(d.lookup_table);
+    let inShared = new Set(((await conn.getAddressLookupTable(shared)).value?.state.addresses ?? []).map((a) => a.toBase58()));
+    if (common.some((a) => !inShared.has(a.toBase58()))) {
+      d.lookup_table_extended = await extendAlt(shared, common);
+      inShared = new Set(((await conn.getAddressLookupTable(shared)).value?.state.addresses ?? []).map((a) => a.toBase58()));
+    }
+    for (const m of todo) {
+      const rec = d.markets[m.symbol];
+      if (rec.lookup_table) continue;
+      const pool = await DLMM.create(conn, new PublicKey(rec.lb_pair), { cluster: "devnet" });
+      const own = [new PublicKey(rec.lb_pair), new PublicKey(rec.market), new PublicKey(rec.test_mint), pool.lbPair.reserveX, pool.lbPair.reserveY, pool.lbPair.oracle];
+      const need = own.filter((a) => !inShared.has(a.toBase58()));
+      if (need.length === 0) continue;
+      if (inShared.size + need.length <= 256) {
+        d.lookup_table_extended = await extendAlt(shared, need);
+        need.forEach((a) => inShared.add(a.toBase58()));
+      } else {
+        const alt = await createAlt();
+        rec.lookup_table = alt.toBase58();
+        save(d);
+        await extendAlt(alt, [...common, ...own]);
+        console.log(`${m.symbol}: own lookup table ${alt.toBase58()}`);
+      }
+      save(d);
+    }
   }
 
   // 6. BOT wallet with tUSDC (its bets are tagged BOT on-chain).

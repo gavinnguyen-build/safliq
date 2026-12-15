@@ -173,6 +173,24 @@ func (c *Client) Trades(ctx context.Context, pool string) ([]Trade, Provenance, 
 // checked live, SPEC 17). Mints CoinGecko has no price for are absent from
 // the map.
 func (c *Client) TokenPrices(ctx context.Context, mints []string) (map[string]float64, Provenance, error) {
+	// The endpoint takes at most 30 addresses: chunk, keep the first provenance.
+	if len(mints) > 30 {
+		out := map[string]float64{}
+		var first Provenance
+		for i := 0; i < len(mints); i += 30 {
+			px, prov, err := c.TokenPrices(ctx, mints[i:min(i+30, len(mints))])
+			if err != nil {
+				return nil, Provenance{}, err
+			}
+			if i == 0 {
+				first = prov
+			}
+			for k, v := range px {
+				out[k] = v
+			}
+		}
+		return out, first, nil
+	}
 	body, prov, err := c.get(ctx, "/onchain/simple/networks/"+Network+"/token_price/"+strings.Join(mints, ","), nil, TTLPrice)
 	if err != nil {
 		return nil, Provenance{}, err
