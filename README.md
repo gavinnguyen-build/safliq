@@ -283,7 +283,7 @@ Requirements: Go 1.27, Node 20+, a CoinGecko Pro API key (Analyst plan), a devne
 # 1. Backend (API + keeper)
 cd backend
 cp .env.example .env            # set COINGECKO_API_KEY; keypair paths for ORACLE/QUOTER/BOT are optional
-mkdir -p data && cp validated/calibration_v3.json data/ && gunzip -c validated/sample_v3.json.gz > data/sample_v3.json
+mkdir -p data && cp validated/calibration_v3.json data/ && for f in sample_v3 sample_onchain_24h; do gunzip -c validated/$f.json.gz > data/$f.json; done
 set -a && . ./.env && set +a
 go run ./cmd/api                # http://127.0.0.1:8080 (the first pool scan takes a few minutes on an empty cache)
 
