@@ -15,10 +15,10 @@ Layout on the server (mirrors the repo, so relative paths work):
 /opt/safliq/web/                   next build output: .next/standalone + .next/static + public
 ```
 
-Web build (public, no demo wallet):
+Web build (public, no demo wallet; an empty API URL means same origin):
 
 ```bash
-cd web && NEXT_PUBLIC_DEMO_WALLET= NEXT_PUBLIC_API_URL=https://safliq.vatanta.xyz \
+cd web && NEXT_PUBLIC_DEMO_WALLET= NEXT_PUBLIC_API_URL= \
   NEXT_PUBLIC_RPC_URL=https://api.devnet.sonic.game,https://api.devnet.solana.com npx next build
 ```
 

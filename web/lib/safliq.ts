@@ -1,6 +1,7 @@
 // Types and fetchers for the Safliq market API (backend/api). Every number
 // the API returns carries its source and fetch time (CLAUDE.md invariant 5).
-export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8080";
+// Empty NEXT_PUBLIC_API_URL means "same origin" (the VPS deploy: Caddy routes /api/* to the API).
+export const API_URL = process.env.NEXT_PUBLIC_API_URL || (typeof window !== "undefined" ? window.location.origin : "http://127.0.0.1:8080");
 
 export type Num = { value: number; source: string; as_of: string };
 
