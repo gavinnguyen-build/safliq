@@ -98,3 +98,12 @@ Removed files nothing references: Parachute-era mockups and logos, the M0 fork m
 - Cost: about 17.3 SOL of devnet SOL (≈0.098 per mirror); deployer left with 1.25 SOL.
 - Checked: Add LP on tPunch (shared lookup table) and tbaton (own lookup table, 777-byte v0 tx) with `scripts/e2e.ts`; Plan for DOOMSDAY/SOL reports `devnet_enabled`; headless audit of Explore, Predict, Positions and that Plan: no errors.
 - One RPC change: devnet endpoints are tried sonic → onfinality → api.devnet.solana.com (the public one returned 429s for minutes at a time).
+
+## 2026-12-15 — Click-through audit (every flow, real devnet transactions)
+Drove every flow in headless Chrome with the demo wallet: faucet, Explore tabs/search/Load more/card to Plan, Plan (amount, cover switch, tenor, hold, Not enough tUSDC, under $10), Add with 30% cover, Positions Withdraw and Renew, Predict bet and token checks, Vault deposit/withdraw, Calibration tabs, a blocked pool, and 390 px phone layouts. Fixed what failed:
+- Turning cover off locked the cover switch: `/api/plan` with `c_bps=0` returned "Cover unavailable", so Plan disabled the switch and said "No cover for the Emerging tier". Status now follows the LP-only APR when cover is off (`market/v2.go`); Plan names the real reason when a pool has no cover (e.g. TVL below the floor).
+- "Net APR after cover" showed when the pool had no cover; it now needs cover on and available.
+- Positions kept a green "Covered" pill and a position value after Withdraw; it now says "Position closed · void at expiry" and shows the payout as $0 (void).
+- The ring said "6h 1m of 6h" (expiry rounds up to the 5-minute grid); it now shows the real window ("of 6h 2m").
+- Phones: the Plan/Predict/Vault side column was 380-400 px wide and scrolled sideways; it now takes the full width.
+Not testable locally: the no-wallet state, because `NEXT_PUBLIC_DEMO_WALLET` auto-connects the demo wallet.
